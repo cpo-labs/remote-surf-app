@@ -1,0 +1,833 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-geist-mono);
+  /* Display-Stack — Bungee Inline als primary Display (Boardshorts-/
+     Tape-Style), Bungee Regular als solider Block-Counterpart fuer kleinere
+     Sizes wo Inline zu busy wird (Buttons, Tags). Oswald als condensed-body
+     Komplement fuer Eyebrow-Labels. */
+  --font-display: var(--font-display), "Bungee Inline", ui-sans-serif, system-ui, sans-serif;
+  --font-display-solid: var(--font-display-solid), "Bungee", ui-sans-serif, system-ui, sans-serif;
+  --font-oswald: var(--font-oswald);
+  --font-stencil: var(--font-display-solid), "Bungee", ui-sans-serif, system-ui, sans-serif;
+  --font-tape: var(--font-display), "Bungee Inline", ui-sans-serif, system-ui, sans-serif;
+  --font-brush: var(--font-brush);
+  --font-heading: var(--font-display);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+
+  /* Sharper Radius-Stack — von 0.75rem auf 0.5rem reduziert.
+     Brutalist-Surf: scharfe Kanten, kein "Soft-UI". */
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-2xl: calc(var(--radius) * 2);
+  --radius-3xl: calc(var(--radius) * 2.4);
+  --radius-4xl: calc(var(--radius) * 2.8);
+
+  /* Surf-Palette — Skate-Surf-Brand-Mood (Vans, Volcom, Quiksilver, Stussy).
+     Navy + Volcom-Yellow als Hi-Vis-Spotlight (sparsam!), erweitert um
+     Coral/Sunset und Aqua-Mint fuer fresh/warm-States.
+     Stone-Black fuer Hard-Outlines + Footer.  */
+  --color-surf-deep: var(--surf-deep);          /* deep ocean navy — Primary */
+  --color-surf-mid: var(--surf-mid);            /* sky blue — Secondary */
+  --color-surf-light: var(--surf-light);        /* foam highlight */
+  --color-surf-foam: var(--surf-foam);          /* off-white background */
+  --color-surf-sand: var(--surf-sand);          /* sand subtle accent */
+  --color-surf-coral: var(--surf-coral);        /* coral/sunset — warm warn */
+  --color-surf-mint: var(--surf-mint);          /* aqua-mint fresh accent */
+  --color-volcom-yellow: var(--volcom-yellow);  /* electric yellow — Hi-Vis-Spotlight only */
+  --color-stone: var(--stone);                  /* near-black for outlines + footer */
+
+  /* Shadow-System — sharper, weniger Surf-Blue-Tint.
+     "surf" = subtle clean shadow fuer Cards.
+     "stamp" = hard black brutalist drop shadow fuer Accent-Elements (Volcom-Vibe). */
+  --shadow-surf: 0 8px 24px -12px rgba(10, 25, 41, 0.18),
+    0 2px 4px -2px rgba(10, 25, 41, 0.06);
+  --shadow-surf-sm: 0 2px 8px -4px rgba(10, 25, 41, 0.12);
+  --shadow-surf-lg: 0 20px 50px -20px rgba(10, 25, 41, 0.3),
+    0 4px 10px -4px rgba(10, 25, 41, 0.1);
+  --shadow-stamp: 4px 4px 0 0 rgba(10, 25, 41, 1);
+  --shadow-stamp-lg: 6px 6px 0 0 rgba(10, 25, 41, 1);
+  --shadow-stamp-yellow: 4px 4px 0 0 var(--volcom-yellow);
+}
+
+:root {
+  /* Background = warm off-white (foam) — nicht reines weiss, warm editorial feel */
+  --background: oklch(0.985 0.005 230);
+  --foreground: oklch(0.15 0.02 240);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.15 0.02 240);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.15 0.02 240);
+
+  /* Primary = Deep Ocean Navy (#0a1929) — design anchor.
+     Ersetzt das alte sky-600. */
+  --primary: oklch(0.22 0.04 245);
+  --primary-foreground: oklch(0.99 0 0);
+
+  --secondary: oklch(0.96 0.012 230);
+  --secondary-foreground: oklch(0.22 0.04 245);
+  --muted: oklch(0.97 0.005 230);
+  --muted-foreground: oklch(0.45 0.02 240);
+  /* Accent = Volcom-Yellow als electric Hover-/Highlight-Akzent. */
+  --accent: oklch(0.92 0.18 95);
+  --accent-foreground: oklch(0.18 0.04 245);
+  --destructive: oklch(0.6 0.22 28);
+  --border: oklch(0.9 0.012 230);
+  --input: oklch(0.92 0.012 230);
+  /* Ring = ebenfalls navy, nicht sky — schaerfer */
+  --ring: oklch(0.22 0.04 245);
+  --chart-1: oklch(0.7 0.16 232);
+  --chart-2: oklch(0.22 0.04 245);
+  --chart-3: oklch(0.42 0.12 232);
+  --chart-4: oklch(0.85 0.08 200);
+  --chart-5: oklch(0.78 0.16 80);
+
+  /* Radius runter auf 0.5rem — sharper, mehr Brutalist-Editorial */
+  --radius: 0.5rem;
+
+  --sidebar: oklch(0.985 0.005 230);
+  --sidebar-foreground: oklch(0.15 0.02 240);
+  --sidebar-primary: oklch(0.22 0.04 245);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.92 0.18 95);
+  --sidebar-accent-foreground: oklch(0.18 0.04 245);
+  --sidebar-border: oklch(0.9 0.012 230);
+  --sidebar-ring: oklch(0.22 0.04 245);
+
+  /* Surf-Palette — raw hex/rgb fuer direkte Referenzen in shadows/borders.
+     Erweitert um Coral (Sunset) + Aqua-Mint (Fresh) fuer Brand-Akzente. */
+  --surf-deep: #0a1929;        /* navy primary */
+  --surf-mid: #0284c7;          /* sky secondary */
+  --surf-light: #7dd3fc;        /* foam highlight */
+  --surf-foam: #f0f9ff;         /* foam background */
+  --surf-sand: #fef3c7;         /* sand subtle */
+  --surf-coral: #fb7185;        /* coral/sunset warn — rose-400 */
+  --surf-mint: #5eead4;         /* aqua-mint fresh — teal-300 */
+  --volcom-yellow: #fbbf24;     /* Volcom electric yellow — Hi-Vis Spotlight */
+  --stone: #0a0a0a;             /* near-black for outlines + footer */
+}
+
+.dark {
+  --background: oklch(0.14 0.018 245);
+  --foreground: oklch(0.98 0 0);
+  --card: oklch(0.2 0.025 245);
+  --card-foreground: oklch(0.98 0 0);
+  --popover: oklch(0.2 0.025 245);
+  --popover-foreground: oklch(0.98 0 0);
+  /* Im Dark-Mode bleibt Primary navy, aber leicht heller fuer Lesbarkeit */
+  --primary: oklch(0.92 0.18 95);
+  --primary-foreground: oklch(0.14 0.02 245);
+  --secondary: oklch(0.26 0.03 245);
+  --secondary-foreground: oklch(0.98 0 0);
+  --muted: oklch(0.26 0.03 245);
+  --muted-foreground: oklch(0.7 0.02 230);
+  /* Im Dark Mode wird der Volcom-Yellow zum Hero-Akzent */
+  --accent: oklch(0.92 0.18 95);
+  --accent-foreground: oklch(0.14 0.02 245);
+  --destructive: oklch(0.7 0.19 22);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 14%);
+  --ring: oklch(0.92 0.18 95);
+  --chart-1: oklch(0.78 0.14 232);
+  --chart-2: oklch(0.92 0.18 95);
+  --chart-3: oklch(0.5 0.14 232);
+  --chart-4: oklch(0.6 0.1 200);
+  --chart-5: oklch(0.85 0.16 80);
+  --sidebar: oklch(0.2 0.025 245);
+  --sidebar-foreground: oklch(0.98 0 0);
+  --sidebar-primary: oklch(0.92 0.18 95);
+  --sidebar-primary-foreground: oklch(0.14 0.02 245);
+  --sidebar-accent: oklch(0.26 0.05 245);
+  --sidebar-accent-foreground: oklch(0.98 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.92 0.18 95);
+
+  --surf-deep: #06111c;
+  --surf-mid: #38bdf8;
+  --surf-light: #bae6fd;
+  --surf-foam: #0c1f2e;
+  --surf-sand: #78350f;
+  --surf-coral: #fb7185;
+  --surf-mint: #5eead4;
+  --volcom-yellow: #fbbf24;
+  --stone: #f5f5f4;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    /* Subtle vertical-line pattern — leicht editorial, faerbt nichts
+       merklich, gibt nur Struktur. Kombiniert mit weichem navy-glow oben. */
+    background-image:
+      radial-gradient(
+        ellipse 1200px 500px at 50% -200px,
+        rgba(10, 25, 41, 0.06),
+        transparent 60%
+      ),
+      repeating-linear-gradient(
+        0deg,
+        rgba(10, 25, 41, 0.025) 0 1px,
+        transparent 1px 8px
+      ),
+      linear-gradient(180deg, var(--surf-foam) 0%, var(--background) 480px);
+    background-attachment: fixed;
+  }
+  .dark body {
+    background-image:
+      radial-gradient(
+        ellipse 1200px 500px at 50% -200px,
+        rgba(56, 189, 248, 0.08),
+        transparent 60%
+      ),
+      repeating-linear-gradient(
+        0deg,
+        rgba(255, 255, 255, 0.02) 0 1px,
+        transparent 1px 8px
+      ),
+      linear-gradient(180deg, oklch(0.18 0.03 245) 0%, var(--background) 480px);
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Display-Utility — Bungee Inline, uppercase. Boardshorts-Outline-Vibe.
+     Inline-Cut sorgt fuer Sticker-/Tape-Feel auf Headlines. Tracking leicht
+     aufgemacht weil Inline-Glyphen breiter sind. Bungee ist all-caps-im-Glyph
+     (auch lowercase rendert als Caps).
+     Anwendung: <h1 class="font-display">…</h1> */
+  .font-display {
+    font-family: var(--font-display);
+    letter-spacing: 0.02em;
+    word-spacing: 0.06em;
+    font-weight: 400;
+    text-transform: uppercase;
+    line-height: 0.95;
+  }
+
+  /* Display-Solid — Bungee Regular, solider Counterpart. Fuer Hero-Drama wo
+     Inline zu viel waere. */
+  .font-display-solid {
+    font-family: var(--font-display-solid);
+    letter-spacing: 0.02em;
+    font-weight: 400;
+    text-transform: uppercase;
+    line-height: 0.95;
+  }
+
+  /* Oswald-Utility — condensed body/label. Fuer eyebrow-Labels und
+     Akzent-Subtitles, weniger dramatic als Bungee. */
+  .font-oswald {
+    font-family: var(--font-oswald), ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: 0.01em;
+  }
+
+  /* Stencil-Utility — Alias fuer Bungee Regular. Ersetzt das alte
+     Big-Shoulders-Stencil. Bungee Regular ist solider Block-Style, lesbar
+     bei kleinen Sizes (Buttons, Tags, Day-Labels). Tracking offener als
+     bei Display-Inline, damit der Block-Look atmet. */
+  .font-stencil {
+    font-family: var(--font-stencil);
+    letter-spacing: 0.05em;
+    font-weight: 400;
+    text-transform: uppercase;
+    line-height: 1;
+  }
+
+  /* Brush-Utility — handwritten Permanent Marker. Volcom "Paradise Utopias"
+     Vibe. Fuer Logo-Wordmark, playful Notes, Eyebrow-Captions. Leicht schraeg
+     bekommt die jeweilige Anwendung selbst (verschiedene Winkel pro Stelle). */
+  .font-brush {
+    font-family: var(--font-brush), "Caveat", "Comic Sans MS", cursive;
+    font-weight: 400;
+    letter-spacing: -0.005em;
+    line-height: 1;
+  }
+
+  /* Tape-Utility — Alias fuer Bungee Inline. Wirkt aufgeklebt, Print-Sticker-
+     Look. Fuer Tape-Headlines, Sektion-Sticker. */
+  .font-tape {
+    font-family: var(--font-tape);
+    font-weight: 400;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1;
+  }
+}
+
+/* ============================================================
+   Volcom-Print-Utilities — Tape-Labels, Polaroid-Cards, Ink-Stamps,
+   Stamp-Badges, handwritten Notes. Subtle bleibt subtle; rotation
+   und shadows sind absichtlich klein gehalten.
+   ============================================================ */
+
+/* Tape-Label — wirkt wie ein aufgeklebtes Stueck Tape ueber dem Layout.
+   Default leicht nach links rotiert, dunkler off-white Hintergrund, hard
+   stamp-shadow + clip-path mit subtle ripped edges. */
+.tape-label {
+  display: inline-block;
+  position: relative;
+  background-color: #fefcf5;
+  color: var(--stone);
+  padding: 8px 16px;
+  transform: rotate(-1.5deg);
+  box-shadow:
+    2px 4px 0 rgba(10, 10, 10, 0.15),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.04);
+  clip-path: polygon(
+    2% 0%,
+    98% 1%,
+    100% 12%,
+    99% 88%,
+    97% 100%,
+    3% 99%,
+    0% 85%,
+    1% 15%
+  );
+}
+.tape-label-rotate-r {
+  transform: rotate(1.5deg);
+}
+.tape-label-flat {
+  transform: rotate(0deg);
+}
+.dark .tape-label {
+  background-color: #f3eee0;
+  color: #0a0a0a;
+  box-shadow:
+    2px 4px 0 rgba(0, 0, 0, 0.4),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+/* Polaroid-Card — weisse Karte mit extra padding unten (Polaroid-bottom),
+   subtle border + stamp shadow. Tape-Strips oben links + oben rechts via
+   ::before / ::after pseudo elements. */
+.polaroid-card {
+  position: relative;
+  background: #ffffff;
+  padding: 14px 14px 36px 14px;
+  border: 1px solid rgba(10, 10, 10, 0.08);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.12),
+    0 1px 3px rgba(0, 0, 0, 0.08);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+.polaroid-card::before,
+.polaroid-card::after {
+  content: "";
+  position: absolute;
+  top: -8px;
+  width: 56px;
+  height: 18px;
+  background: rgba(251, 191, 36, 0.55);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.06),
+    1px 1px 2px rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+}
+.polaroid-card::before {
+  left: 14px;
+  transform: rotate(-4deg);
+}
+.polaroid-card::after {
+  right: 14px;
+  transform: rotate(3deg);
+}
+.polaroid-card-no-tape::before,
+.polaroid-card-no-tape::after {
+  display: none;
+}
+.polaroid-card-rotate-l {
+  transform: rotate(-1deg);
+}
+.polaroid-card-rotate-r {
+  transform: rotate(1deg);
+}
+.polaroid-card-flat {
+  transform: rotate(0deg);
+}
+.polaroid-card:hover {
+  transform: rotate(0deg) translateY(-2px);
+  box-shadow:
+    0 8px 20px rgba(0, 0, 0, 0.15),
+    0 2px 4px rgba(0, 0, 0, 0.08);
+}
+.dark .polaroid-card {
+  background: #1c1c1f;
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.5),
+    0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.dark .polaroid-card::before,
+.dark .polaroid-card::after {
+  background: rgba(251, 191, 36, 0.4);
+}
+
+/* Ink-Stamp — primary call-to-action. Schwarzer Block, weisser stencil-text,
+   sehr scharfkantig. Beim hover leichte Drehung + scale, "printed feel" via
+   subtle inset highlight. */
+.ink-stamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--stone);
+  color: #ffffff;
+  padding: 12px 24px;
+  border-radius: 2px;
+  font-family: var(--font-stencil);
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  cursor: pointer;
+  border: 0;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    3px 3px 0 rgba(0, 0, 0, 0.2);
+  background-image:
+    radial-gradient(
+      circle at 30% 20%,
+      rgba(255, 255, 255, 0.04) 0%,
+      transparent 25%
+    ),
+    radial-gradient(
+      circle at 80% 70%,
+      rgba(255, 255, 255, 0.03) 0%,
+      transparent 30%
+    );
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.ink-stamp:hover {
+  transform: scale(1.02) rotate(-1deg);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+    3px 3px 0 var(--volcom-yellow);
+}
+.ink-stamp:active {
+  transform: scale(0.99) rotate(-0.5deg);
+}
+.ink-stamp:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+.ink-stamp-sm {
+  padding: 6px 12px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+.ink-stamp-lg {
+  padding: 14px 28px;
+  font-size: 15px;
+}
+.ink-stamp-yellow {
+  background: var(--volcom-yellow);
+  color: var(--stone);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+    3px 3px 0 var(--stone);
+}
+.ink-stamp-yellow:hover {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.12),
+    3px 3px 0 rgba(10, 10, 10, 0.6);
+}
+.ink-stamp-outline {
+  background: transparent;
+  color: var(--stone);
+  border: 2px solid var(--stone);
+  box-shadow: 3px 3px 0 rgba(10, 10, 10, 0.15);
+}
+.ink-stamp-outline:hover {
+  background: var(--volcom-yellow);
+  color: var(--stone);
+  box-shadow: 3px 3px 0 var(--stone);
+}
+.dark .ink-stamp-outline {
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.6);
+  box-shadow: 3px 3px 0 rgba(255, 255, 255, 0.15);
+}
+.dark .ink-stamp-outline:hover {
+  color: var(--stone);
+}
+
+/* Ink-Stamp Toggle-States — fuer Mehrfach-/Segment-Auswahl (Tageszeiten,
+   Spot-Priority). Anders als die CTA-Modifier `-yellow`/`-outline` muss hier
+   auf einen Blick lesbar sein, WELCHE Option gewaehlt ist. Darum harter
+   Kontrast: `on` laut (gelb gefuellt, harter Schatten, Haken im Markup),
+   `off` bewusst leise (gedaempfter Rahmen + Text, kein Schatten). Der
+   `off`-Hover bleibt neutral — er darf NICHT wie `on` aussehen, sonst
+   kehrt die "ist das jetzt gewaehlt?"-Verwirrung zurueck. */
+.ink-stamp-on {
+  background: var(--volcom-yellow);
+  color: var(--stone);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+    3px 3px 0 var(--stone);
+}
+.ink-stamp-on:hover {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.12),
+    3px 3px 0 rgba(10, 10, 10, 0.6);
+}
+/* Der aktive Segment-Toggle wird `disabled` gesetzt (verhindert Self-Klick).
+   `ink-stamp:disabled` dimmt sonst auf 50 % — der gewaehlte Zustand muss
+   aber voll sichtbar bleiben, sonst ist wieder unklar, was gewaehlt ist. */
+.ink-stamp-on:disabled {
+  opacity: 1;
+  cursor: default;
+  transform: none;
+}
+/* Dark Mode: der gelbe Fill traegt sich selbst, aber der `--stone`-Schatten
+   wuerde mit dem dunklen Hintergrund verschmelzen — heller Versatz-Schatten
+   haelt den "gestempelten" Look (analog `.dark .ink-stamp-off`). */
+.dark .ink-stamp-on {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+    3px 3px 0 rgba(255, 255, 255, 0.2);
+}
+.ink-stamp-off {
+  background: transparent;
+  color: rgba(10, 10, 10, 0.5);
+  border: 2px solid rgba(10, 10, 10, 0.22);
+  box-shadow: none;
+}
+.ink-stamp-off:hover {
+  color: var(--stone);
+  border-color: rgba(10, 10, 10, 0.5);
+  box-shadow: 2px 2px 0 rgba(10, 10, 10, 0.15);
+}
+.dark .ink-stamp-off {
+  color: rgba(255, 255, 255, 0.5);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.dark .ink-stamp-off:hover {
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.48);
+  box-shadow: 2px 2px 0 rgba(255, 255, 255, 0.15);
+}
+
+/* Stamp-Badge — kleine "ACTIVE"-Label / Status-Badge. Sieht aus wie eine
+   aufgeklebte Stempelmarke. Default-Variante = yellow background, optional
+   per Color-Modifier. */
+.stamp-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--volcom-yellow);
+  color: var(--stone);
+  padding: 4px 10px;
+  border: 2px dashed rgba(10, 10, 10, 0.55);
+  font-family: var(--font-stencil);
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 10px;
+  line-height: 1;
+  transform: rotate(-3deg);
+  box-shadow: 1px 2px 0 rgba(0, 0, 0, 0.12);
+}
+.stamp-badge-rotate-r {
+  transform: rotate(3deg);
+}
+.stamp-badge-mint {
+  background: var(--surf-mint);
+  border-color: rgba(8, 80, 70, 0.6);
+  color: var(--surf-deep);
+}
+.stamp-badge-coral {
+  background: var(--surf-coral);
+  border-color: rgba(120, 40, 40, 0.6);
+  color: #ffffff;
+}
+.stamp-badge-zinc {
+  background: #e5e5e3;
+  border-color: rgba(0, 0, 0, 0.35);
+  color: #3f3f3f;
+}
+
+/* Handwritten — playful Notes, soft kursive Brush. Leicht schraeg. */
+.handwritten {
+  font-family: var(--font-brush), "Caveat", cursive;
+  font-weight: 400;
+  color: var(--stone);
+  line-height: 1.1;
+  transform: rotate(-1deg);
+  display: inline-block;
+}
+.dark .handwritten {
+  color: #f5f5f4;
+}
+
+/* ============================================================
+   Texturen + Patterns — subtile Halftone-Overlays als Skate-Print-Hommage.
+   Nutzung via .halftone-* utility-class auf Container-Element.
+   ============================================================ */
+
+/* Klassisches Halftone — Punkte-Raster, sehr subtle. Default fuer Hero-BGs. */
+.halftone {
+  background-image: radial-gradient(
+    circle,
+    rgba(10, 25, 41, 0.06) 1px,
+    transparent 1.2px
+  );
+  background-size: 8px 8px;
+}
+
+.halftone-strong {
+  background-image: radial-gradient(
+    circle,
+    rgba(10, 25, 41, 0.1) 1px,
+    transparent 1.2px
+  );
+  background-size: 10px 10px;
+}
+
+.halftone-yellow {
+  background-image: radial-gradient(
+    circle,
+    rgba(251, 191, 36, 0.18) 1px,
+    transparent 1.2px
+  );
+  background-size: 9px 9px;
+}
+
+/* Subtle paper-grain — kombinierbar mit Halftone fuer Print-Feel. */
+.grain {
+  position: relative;
+}
+.grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.35;
+  mix-blend-mode: multiply;
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      rgba(10, 25, 41, 0.012) 0 1px,
+      transparent 1px 3px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(10, 25, 41, 0.01) 0 1px,
+      transparent 1px 3px
+    );
+}
+
+.dark .halftone {
+  background-image: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.07) 1px,
+    transparent 1.2px
+  );
+}
+.dark .halftone-strong {
+  background-image: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.12) 1px,
+    transparent 1.2px
+  );
+}
+
+/* ============================================================
+   Animations — dezent, Surf-Brand cool, kein "Disco".
+   ============================================================ */
+
+@keyframes rs-float {
+  0%, 100% {
+    transform: translateY(-2px);
+  }
+  50% {
+    transform: translateY(2px);
+  }
+}
+
+@keyframes rs-wiggle {
+  0%, 100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes rs-wave-slide {
+  0% {
+    transform: translateX(-30%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateX(30%);
+    opacity: 0;
+  }
+}
+
+@keyframes rs-stamp-pulse {
+  0%, 100% {
+    transform: rotate(-3deg) scale(1);
+  }
+  50% {
+    transform: rotate(-3deg) scale(1.03);
+  }
+}
+
+@keyframes rs-fade-up {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-rs-float {
+  animation: rs-float 5s ease-in-out infinite;
+}
+.animate-rs-wave-slide {
+  animation: rs-wave-slide 2.4s ease-in-out infinite;
+}
+.animate-rs-stamp-pulse {
+  animation: rs-stamp-pulse 4s ease-in-out infinite;
+}
+.animate-rs-fade-up {
+  animation: rs-fade-up 0.35s ease-out both;
+}
+
+/* Logo-wiggle nur on hover. Brand-Mark fuehlt sich lebendig an,
+   ohne dauerhaftes Wackeln. */
+.hover-wiggle:hover .wiggle-target {
+  animation: rs-wiggle 0.6s ease-in-out 1;
+}
+
+/* ============================================================
+   iOS-Install-Demo — animiertes iPhone-Mockup auf der Landing-
+   Page. Spielt den "Zum Home-Bildschirm"-Flow als Endlos-Schleife
+   (9s): Teilen antippen -> Share-Sheet faehrt hoch -> Liste
+   scrollt -> "Zum Home-Bildschirm" wird angetippt.
+   Alle Tracks linear auf dieselbe 9s-Loop synchronisiert.
+   ============================================================ */
+@keyframes iosdemo-sheet {
+  0%, 16%   { transform: translateY(102%); }
+  30%, 88%  { transform: translateY(0); }
+  98%, 100% { transform: translateY(102%); }
+}
+@keyframes iosdemo-list {
+  0%, 46%   { transform: translateY(0); }
+  60%, 100% { transform: translateY(var(--iosdemo-scroll, -64px)); }
+}
+@keyframes iosdemo-highlight {
+  0%, 54%   { opacity: 0; }
+  62%, 90%  { opacity: 1; }
+  98%, 100% { opacity: 0; }
+}
+@keyframes iosdemo-tap-share {
+  0%, 4%   { opacity: 0; transform: scale(0.35); }
+  8%       { opacity: 0.85; transform: scale(0.5); }
+  15%      { opacity: 0; transform: scale(1.75); }
+  100%     { opacity: 0; transform: scale(1.75); }
+}
+@keyframes iosdemo-tap-add {
+  0%, 58%  { opacity: 0; transform: scale(0.35); }
+  64%      { opacity: 0.85; transform: scale(0.5); }
+  72%      { opacity: 0; transform: scale(1.75); }
+  100%     { opacity: 0; transform: scale(1.75); }
+}
+
+/* Base-Styles = der aussagekraeftige Standbild-Zustand (Sheet offen,
+   Liste gescrollt, "Zum Home" hervorgehoben). Die Animation
+   ueberschreibt sie waehrend sie laeuft; bei reduced-motion bleibt
+   das Standbild stehen. */
+.iosdemo-sheet {
+  transform: translateY(0);
+  animation: iosdemo-sheet 9s linear infinite;
+}
+.iosdemo-list {
+  transform: translateY(var(--iosdemo-scroll, -64px));
+  animation: iosdemo-list 9s linear infinite;
+}
+.iosdemo-highlight {
+  opacity: 1;
+  animation: iosdemo-highlight 9s linear infinite;
+}
+.iosdemo-tap-share,
+.iosdemo-tap-add {
+  opacity: 0;
+}
+.iosdemo-tap-share {
+  animation: iosdemo-tap-share 9s linear infinite;
+}
+.iosdemo-tap-add {
+  animation: iosdemo-tap-add 9s linear infinite;
+}
+
+/* Respect Reduced-Motion — Surf-Brand bleibt cool, aber stillgelegt. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-rs-float,
+  .animate-rs-wave-slide,
+  .animate-rs-stamp-pulse,
+  .animate-rs-fade-up,
+  .iosdemo-sheet,
+  .iosdemo-list,
+  .iosdemo-highlight,
+  .iosdemo-tap-share,
+  .iosdemo-tap-add {
+    animation: none !important;
+  }
+  .hover-wiggle:hover .wiggle-target {
+    animation: none !important;
+  }
+}
