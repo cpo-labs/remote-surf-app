@@ -1,0 +1,8 @@
+# Next.js puts random keys into its build output. The folder is not part of
+# the repository. Everything that is gets checked with the default rules.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Local build output, ignored by git"
+paths = ['''(^|/)\.next/''']

@@ -1,13 +1,4 @@
-/**
- * Real surf locations worldwide, each with:
- *   - lat/lng (real coordinates)
- *   - coastFacingDeg (the direction the coast faces, away from land)
- *
- * Hand-researched values; coast-facing bearings based on beach orientation
- * read from satellite imagery. The list covers West Europe + Pacific +
- * Indian Ocean + South Atlantic so tests exercise a variety of swell
- * directions, tide scales, and wind sectors.
- */
+/** Well-known spots on several oceans, so tests see different directions. */
 
 export interface SpotFixture {
   slug: string;
@@ -100,9 +91,3 @@ export const SPOTS: readonly SpotFixture[] = [
     coastFacingDeg: 0,
   },
 ];
-
-export function spotBySlug(slug: string): SpotFixture {
-  const found = SPOTS.find((s) => s.slug === slug);
-  if (!found) throw new Error(`Unknown spot fixture slug: ${slug}`);
-  return found;
-}

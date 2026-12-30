@@ -1,23 +1,14 @@
-// Reine Mapping-Logik zwischen der schlanken Onboarding-Zeitplan-Auswahl
-// (welche Tageszeiten gewaehlt sind) und der vollen
-// `PrioritizedTimeWindowConfig`.
-//
-// Bewusst dependency-arm (nur Schema-Typen, kein React) — damit als
-// Pure-Function unit-testbar (`tests/unit/onboarding-time-windows.spec.ts`).
-
 import {
   DEFAULT_PRIORITIZED_TIME_WINDOWS,
   type PrioritizedTimeWindowConfig,
   type TimeSlotKey,
   type TimeWindowSlot,
-} from "@/lib/db/schema";
+} from "@/lib/settings/time-windows";
 
 /**
- * Baut aus der schlanken Onboarding-Auswahl (welche Tageszeiten gewaehlt
- * sind) die volle `PrioritizedTimeWindowConfig`: gewaehlte Slots werden
- * `favorite`, abgewaehlte `off`. Start-/End-Stunden kommen aus den Defaults
- * — die Feinjustierung und die Wochentag/Wochenende-Trennung macht der User
- * spaeter im Zeitplan-Tab. Beide Buckets bekommen dieselbe Auswahl.
+ * Onboarding only asks which times of day work. This expands the answer to
+ * the full config: picked slots become favorites, the rest is off, hours come
+ * from the defaults. Fine-tuning happens later in the schedule tab.
  */
 export function buildTimeWindows(
   selected: ReadonlySet<TimeSlotKey>,
@@ -33,18 +24,13 @@ export function buildTimeWindows(
   };
 }
 
-/**
- * Leitet aus einer gespeicherten `PrioritizedTimeWindowConfig` ab, welche
- * Tageszeiten "aktiv" sind (priority != "off" in irgendeinem Bucket) — fuer
- * den Resume-Fall, damit der Zeitplan-Schritt die gespeicherte Auswahl
- * vorbelegt statt der Defaults.
- */
+/** Times of day that are active on at least one kind of day. */
 export function selectedSlotsFromConfig(
   config: PrioritizedTimeWindowConfig,
 ): Set<TimeSlotKey> {
-  const result = new Set<TimeSlotKey>();
-  for (const slot of [...config.weekdays, ...config.weekends]) {
-    if (slot.priority !== "off") result.add(slot.slot);
-  }
-  return result;
+  return new Set(
+    [...config.weekdays, ...config.weekends]
+      .filter((slot) => slot.priority !== "off")
+      .map((slot) => slot.slot),
+  );
 }

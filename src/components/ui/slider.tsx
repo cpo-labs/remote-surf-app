@@ -1,52 +1,68 @@
-import { Slider as SliderPrimitive } from "@base-ui/react/slider"
+"use client";
 
-import { cn } from "@/lib/utils"
+import { Slider as BaseSlider } from "@base-ui/react/slider";
 
-function Slider({
-  className,
-  defaultValue,
+/**
+ * Slider with a label and its value in large type. Pass a pair of numbers
+ * for a range with two handles.
+ */
+export function Slider<Value extends number | readonly number[]>({
+  label,
   value,
-  min = 0,
-  max = 100,
-  ...props
-}: SliderPrimitive.Root.Props) {
-  const _values = Array.isArray(value)
-    ? value
-    : Array.isArray(defaultValue)
-      ? defaultValue
-      : [min, max]
-
+  onChange,
+  onCommit,
+  format,
+  unit,
+  min,
+  max,
+  step,
+}: {
+  label: string;
+  value: Value;
+  onChange: (value: Value) => void;
+  /** Called once when the handle is released. */
+  onCommit?: (value: Value) => void;
+  format: (value: number) => string;
+  unit?: string;
+  min: number;
+  max: number;
+  step: number;
+}) {
+  const values: readonly number[] = typeof value === "number" ? [value] : value;
   return (
-    <SliderPrimitive.Root
-      className={cn("data-horizontal:w-full data-vertical:h-full", className)}
-      data-slot="slider"
-      defaultValue={defaultValue}
+    <BaseSlider.Root<Value>
       value={value}
+      onValueChange={(next) => onChange(next as Value)}
+      onValueCommitted={(next) => onCommit?.(next as Value)}
       min={min}
       max={max}
+      step={step}
       thumbAlignment="edge"
-      {...props}
+      className="flex flex-col gap-1"
     >
-      <SliderPrimitive.Control className="relative flex w-full touch-none items-center select-none data-disabled:opacity-50 data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:flex-col">
-        <SliderPrimitive.Track
-          data-slot="slider-track"
-          className="relative grow overflow-hidden rounded-full bg-sky-100 dark:bg-sky-950/60 select-none data-horizontal:h-1.5 data-horizontal:w-full data-vertical:h-full data-vertical:w-1.5"
-        >
-          <SliderPrimitive.Indicator
-            data-slot="slider-range"
-            className="bg-gradient-to-r from-sky-500 to-sky-600 select-none data-horizontal:h-full data-vertical:w-full"
-          />
-        </SliderPrimitive.Track>
-        {Array.from({ length: _values.length }, (_, index) => (
-          <SliderPrimitive.Thumb
-            data-slot="slider-thumb"
-            key={index}
-            className="relative block size-4 shrink-0 rounded-full border-2 border-sky-600 bg-white ring-sky-400/30 shadow-[0_2px_6px_-1px_rgba(2,132,199,0.4)] transition-all select-none after:absolute after:-inset-2 hover:ring-4 hover:scale-110 focus-visible:ring-4 focus-visible:outline-hidden active:ring-4 disabled:pointer-events-none disabled:opacity-50"
-          />
-        ))}
-      </SliderPrimitive.Control>
-    </SliderPrimitive.Root>
-  )
+      <div className="flex items-baseline justify-between gap-3">
+        <BaseSlider.Label className="label">{label}</BaseSlider.Label>
+        <span className="font-block text-xl leading-none tabular-nums">
+          {values.map(format).join(" – ")}
+          {unit ? (
+            <span className="ml-1.5 font-sans text-sm font-medium text-muted">
+              {unit}
+            </span>
+          ) : null}
+        </span>
+      </div>
+      <BaseSlider.Control className="flex h-11 touch-none items-center select-none">
+        <BaseSlider.Track className="relative h-1 w-full bg-paper ring-2 ring-ink">
+          <BaseSlider.Indicator className="bg-sun" />
+          {values.map((_, position) => (
+            <BaseSlider.Thumb
+              key={position}
+              index={position}
+              className="size-6 border-2 border-ink bg-sun shadow-stamp-sm transition-transform has-focus-visible:scale-115 active:scale-115"
+            />
+          ))}
+        </BaseSlider.Track>
+      </BaseSlider.Control>
+    </BaseSlider.Root>
+  );
 }
-
-export { Slider }

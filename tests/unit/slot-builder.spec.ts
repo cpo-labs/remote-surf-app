@@ -2,22 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_PROFILE } from "@/lib/profiles/defaults";
 import { buildSlotsFromForecast } from "@/lib/match/slots";
-import type {
-  ConditionsProfileJSON,
-  PrioritizedTimeWindowConfig,
-} from "@/lib/db/schema";
+import type { ConditionsProfileJSON } from "@/lib/profiles/types";
+import type { PrioritizedTimeWindowConfig } from "@/lib/settings/time-windows";
 
 import { makeFlat, makeHourlyForecast, makePerfectSwell } from "../fixtures/forecast";
-
-/**
- * Slot-Builder Tests. Decken:
- *   - Step-aware grouping (1h vs 3h Forecast-Aufloesung)
- *   - Time-Window-Filter (morning 6-11, lunch 11-14, etc.)
- *   - Session-Duration-Cap (max start+duration)
- *   - Sunrise/Sunset-Filter
- *   - Multi-Day Slot-Generation
- *   - Empty/edge-case Inputs
- */
 
 const FULL_WINDOWS: PrioritizedTimeWindowConfig = {
   weekdays: [
@@ -49,8 +37,8 @@ const MORNING_ONLY: PrioritizedTimeWindowConfig = {
   ],
 };
 
-describe("buildSlotsFromForecast — Basics", () => {
-  it("leerer forecast → keine Slots", () => {
+describe("buildSlotsFromForecast: time windows", () => {
+  it("no forecast, no slots", () => {
     const slots = buildSlotsFromForecast({
       forecastByHour: [],
       profile: DEFAULT_PROFILE,
@@ -59,7 +47,7 @@ describe("buildSlotsFromForecast — Basics", () => {
     expect(slots).toEqual([]);
   });
 
-  it("perfekter Forecast den ganzen Tag → mind. 1 Slot pro Time-Window (4 Windows)", () => {
+  it("a perfect day fills every window", () => {
     const date = new Date("2026-05-20T00:00:00Z"); // Wednesday
     const forecast = makeHourlyForecast({
       date,
@@ -71,13 +59,11 @@ describe("buildSlotsFromForecast — Basics", () => {
       profile: DEFAULT_PROFILE,
       prioritizedTimeWindows: FULL_WINDOWS,
     });
-    // 4 Windows × 1+ Sessions je. Mindestens 4 Slots.
     expect(slots.length).toBeGreaterThanOrEqual(4);
-    // Jeder Slot sollte green sein (perfekter Forecast).
     expect(slots.every((s) => s.matchResult.status === "green")).toBe(true);
   });
 
-  it("Time-Window-Filter wirkt: MORNING_ONLY produziert nur Morning-Slots", () => {
+  it("windows that are off produce nothing", () => {
     const date = new Date("2026-05-20T00:00:00Z");
     const forecast = makeHourlyForecast({
       date,
@@ -99,8 +85,8 @@ describe("buildSlotsFromForecast — Basics", () => {
   });
 });
 
-describe("buildSlotsFromForecast — Session-Duration-Cap", () => {
-  it("Slot-Dauer respektiert profile.sessionDurationMinutes", () => {
+describe("buildSlotsFromForecast: session length", () => {
+  it("no slot is longer than wanted", () => {
     const date = new Date("2026-05-20T00:00:00Z");
     const forecast = makeHourlyForecast({
       date,
@@ -122,7 +108,7 @@ describe("buildSlotsFromForecast — Session-Duration-Cap", () => {
     }
   });
 
-  it("180min-Session in einem 5h-Window (morning 6-11) wird auf 3h gecapped", () => {
+  it("three hours fit into a five hour window", () => {
     const date = new Date("2026-05-20T00:00:00Z");
     const forecast = makeHourlyForecast({
       date,
@@ -146,10 +132,9 @@ describe("buildSlotsFromForecast — Session-Duration-Cap", () => {
   });
 });
 
-describe("buildSlotsFromForecast — Step-aware grouping", () => {
-  it("3h-Aufloesung (coarse 3h sources): Slots werden korrekt zusammengefasst", () => {
+describe("buildSlotsFromForecast: coarse forecasts", () => {
+  it("works with one point every three hours", () => {
     const date = new Date("2026-05-20T00:00:00Z");
-    // Erzeuge Punkte ALLE 3 STUNDEN (0, 3, 6, ...).
     const base = new Date(date);
     base.setUTCHours(0, 0, 0, 0);
     const points = Array.from({ length: 8 }, (_, i) => ({
@@ -161,14 +146,12 @@ describe("buildSlotsFromForecast — Step-aware grouping", () => {
       profile: DEFAULT_PROFILE,
       prioritizedTimeWindows: FULL_WINDOWS,
     });
-    // Bei 3h-Step in einem 5h-Window (morning 6-11) gibt es 2 Punkte (6,9).
-    // Slot soll trotzdem genau einer sein — gruppiert weil step matched.
     expect(slots.length).toBeGreaterThan(0);
   });
 });
 
-describe("buildSlotsFromForecast — Forecast-Quality-Filter", () => {
-  it("flat (Swell zu klein) → red Slots (sind aber generiert, aggregation = red)", () => {
+describe("buildSlotsFromForecast: bad conditions", () => {
+  it("returns red slots instead of dropping them", () => {
     const date = new Date("2026-05-20T00:00:00Z");
     const forecast = makeHourlyForecast({
       date,
@@ -180,15 +163,14 @@ describe("buildSlotsFromForecast — Forecast-Quality-Filter", () => {
       profile: DEFAULT_PROFILE,
       prioritizedTimeWindows: FULL_WINDOWS,
     });
-    // Slot-Builder filtert NICHT nach Status — er liefert alle Slots, der
-    // Caller (sync/actions.ts) entscheidet was er damit macht.
+    // Callers need them to explain why a day does not work.
     expect(slots.length).toBeGreaterThan(0);
     expect(slots.every((s) => s.matchResult.status === "red")).toBe(true);
   });
 });
 
-describe("buildSlotsFromForecast — Multi-Day", () => {
-  it("3-Tages-Forecast → Slots pro Tag verteilt", () => {
+describe("buildSlotsFromForecast: several days", () => {
+  it("covers each day", () => {
     const start = new Date("2026-05-20T00:00:00Z");
     const allPoints: Array<ReturnType<typeof makePerfectSwell> & { validAt: Date }> = [];
     for (let day = 0; day < 3; day += 1) {
@@ -212,8 +194,8 @@ describe("buildSlotsFromForecast — Multi-Day", () => {
   });
 });
 
-describe("buildSlotsFromForecast — Weekly vs Prioritized", () => {
-  it("ohne prioritizedTimeWindows + ohne weeklyTimeWindows → keine Slots", () => {
+describe("buildSlotsFromForecast: without windows", () => {
+  it("produces nothing", () => {
     const date = new Date("2026-05-20T00:00:00Z");
     const forecast = makeHourlyForecast({
       date,
@@ -228,8 +210,8 @@ describe("buildSlotsFromForecast — Weekly vs Prioritized", () => {
   });
 });
 
-describe("buildSlotsFromForecast — Sunrise/Sunset-Filter", () => {
-  it("Slot vor sunrise wird gefiltert", () => {
+describe("buildSlotsFromForecast: daylight", () => {
+  it("drops slots before sunrise and after sunset", () => {
     const date = new Date("2026-05-20T00:00:00Z");
     const forecast = makeHourlyForecast({
       date,
@@ -251,7 +233,6 @@ describe("buildSlotsFromForecast — Sunrise/Sunset-Filter", () => {
       prioritizedTimeWindows: MORNING_ONLY,
       sunTimes,
     });
-    // Morning-Slot 6-8 sollte gefiltert sein, alles ab 8 darf bleiben.
     for (const slot of slots) {
       expect(slot.start.getTime()).toBeGreaterThanOrEqual(
         sunTimes.get("2026-05-20")!.sunriseUtc.getTime(),

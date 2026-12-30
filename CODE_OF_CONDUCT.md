@@ -29,8 +29,8 @@ the same private channel as security issues (see `SECURITY.md`).
 
 ## Scope
 
-This applies in all project spaces — GitHub issues, PRs, discussions,
-commit comments — and when an individual is representing the project in
+This applies in all project spaces, GitHub issues, PRs, discussions,
+commit comments, and when an individual is representing the project in
 public.
 
 ---

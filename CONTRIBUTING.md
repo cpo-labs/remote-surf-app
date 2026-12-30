@@ -1,74 +1,40 @@
-# Contributing to remote-surf
+# Contributing
 
-Thanks for considering a contribution.
+Bug reports, ideas and pull requests are welcome. For anything larger than a small fix, please open an issue first, so nobody builds something twice or in the wrong direction.
 
-## Before you start
-
-- For anything beyond a small fix, **open an issue first** so we can talk
-  about the approach before you spend time on a PR. The internal architecture
-  is still moving and some areas have planned changes that aren't visible
-  from the outside.
-- Bug reports should include: what you did, what happened, what you expected,
-  and ideally a minimal reproduction (or a failing test).
-
-## Development setup
+## Setup
 
 ```bash
-git clone https://github.com/cpo-labs/remote-surf-app.git
-cd remote-surf-app
-npm install
-cp .env.example .env.local
-# fill in env vars (see README for what's needed)
-npm run db:push
-npm run dev
+npm ci
+npm run demo
 ```
 
-## Code style
+The demo is enough for most changes. To work with a real calendar, follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and use `npm run dev`. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains where things are.
 
-- TypeScript strict mode is on. Don't widen types with `any` or `as unknown`
-  to silence the compiler — fix the underlying issue.
-- ESLint runs on commit. `npm run lint` should pass before you push.
-- Match the existing style in the file you're editing. We don't have a hard
-  formatter convention beyond what ESLint enforces.
-- Don't reformat unrelated code in the same PR.
+## Before you open a pull request
 
-## Tests
-
-- New features should ship with tests. Unit tests via Vitest for logic,
-  Playwright for user-facing flows.
-- `npm run test:unit` and `npm run test:e2e` should pass before you open a
-  PR.
-
-## Commit messages
-
-Conventional Commits format:
-
-```
-feat: add multi-source forecast divergence detection
-fix: handle missing tide data in match engine
-docs: update setup instructions for Google OAuth
-refactor: extract spot-enrichment from sync module
-test: add coverage for idempotent calendar sync
-chore: bump drizzle-kit to 0.31
+```bash
+npm run lint
+npm run typecheck
+npm run test:unit
+npm run build
 ```
 
-One concern per commit. Squash on merge.
+If you changed the interface, also run `npm run test:e2e`, and look at it at 1280 and 390 pixels width.
 
-## What's in scope
+- Add a test for new logic. Functions in `src/lib/match` and `src/lib/sync` are easy to test without a database.
+- Texts belong into `src/lib/i18n/en.json` and `de.json`. A test checks that both have the same keys.
+- Do not silence the compiler with `any` or `@ts-ignore`.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org), e.g. `fix: keep sessions of spots without a forecast`.
 
-- Forecast sources, match logic, sync robustness
-- UI improvements (the dashboard and map have a lot of room)
-- Self-hosting documentation
-- New regions / spot enrichment
+## Forecast sources
 
-## What's out of scope (for now)
+New sources are welcome if they have a public API and terms that allow this use. Code that scrapes websites or signs in with a personal account will not be merged.
 
-- A hosted multi-tenant version. This is a self-hostable project.
-- Native mobile apps. PWA enhancements are welcome.
-- Replacing core dependencies (Next.js, Drizzle, better-auth) — too much
-  churn for an alpha project.
+## Out of scope
 
-## License
+- Social features
+- A hosted service with accounts and plans
+- Our own wave model
 
-By contributing, you agree your contributions will be licensed under the MIT
-License (see [LICENSE](LICENSE)).
+By contributing you agree that your work is published under the [MIT License](LICENSE).

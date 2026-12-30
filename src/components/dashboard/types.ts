@@ -1,24 +1,14 @@
-export type DashboardBlock = {
-  startMs: number;
-  endMs: number;
-  status: "green" | "yellow";
-  spotId: string;
+import type { Spot } from "@/lib/db/schema";
+import type { ConditionsProfileJSON } from "@/lib/profiles/types";
+import type { SpotInsight } from "@/lib/spots/insights";
+
+/** A spot with everything its card and the week view need. */
+export type DashboardSpot = Pick<
+  Spot,
+  "id" | "name" | "lat" | "lng" | "priority" | "coastFacingDeg"
+> & {
+  conditions: ConditionsProfileJSON;
+  insight: SpotInsight;
 };
 
-export type SerializedStatus =
-  | { kind: "needs-forecast"; spotId: string }
-  | {
-      kind: "no-match";
-      spotId: string;
-      reason: string;
-      lastSyncedMs: number;
-    }
-  | {
-      kind: "match";
-      spotId: string;
-      nextStart: number;
-      nextEnd: number;
-      nextStatus: "green" | "yellow";
-      upcomingCount: number;
-      blocks: DashboardBlock[];
-    };
+export type DashboardTab = "week" | "spots" | "schedule";

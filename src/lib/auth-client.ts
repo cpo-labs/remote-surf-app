@@ -1,10 +1,10 @@
 import { createAuthClient } from "better-auth/react";
 
-export const authClient = createAuthClient({
-  baseURL:
-    typeof window !== "undefined"
-      ? window.location.origin
-      : process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
-});
+const authClient = createAuthClient();
 
-export const { signIn, signOut, useSession } = authClient;
+export const { signOut } = authClient;
+
+/** Same call for the first login and for reconnecting after a lost token. */
+export function signInWithGoogle(): void {
+  void authClient.signIn.social({ provider: "google", callbackURL: "/" });
+}

@@ -21,5 +21,5 @@ above?
 
 **Additional context**
 
-Forecast sources, regions, edge cases — anything that helps frame the
+Forecast sources, regions, edge cases, anything that helps frame the
 request.

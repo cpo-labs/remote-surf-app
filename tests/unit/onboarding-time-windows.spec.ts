@@ -5,25 +5,14 @@ import {
   DEFAULT_PRIORITIZED_TIME_WINDOWS,
   type PrioritizedTimeWindowConfig,
   type TimeSlotKey,
-} from "@/lib/db/schema";
+} from "@/lib/settings/time-windows";
 import {
   buildTimeWindows,
   selectedSlotsFromConfig,
 } from "@/lib/onboarding/time-windows";
 
-/**
- * Tests fuer die Onboarding-Zeitplan-Mapping-Logik. Decken die Faelle, die
- * der CRITICAL-2-Fix (Resume ohne Ueberschreiben) tragen:
- *   - frische DB-Defaults -> alle Tageszeiten vorgewaehlt
- *   - Resume mit `off`-Slots -> nur die aktiven vorgewaehlt
- *   - leere Config -> leere Auswahl
- *   - Roundtrip build -> select.
- */
-
 describe("selectedSlotsFromConfig", () => {
-  it("gibt fuer die DB-Defaults alle vier Tageszeiten zurueck — auch die mit priority 'alternative'", () => {
-    // DEFAULT_PRIORITIZED_TIME_WINDOWS hat lunch/evening als "alternative",
-    // nicht "favorite". "alternative" zaehlt als aktiv (!= "off").
+  it("the defaults select all four, alternatives included", () => {
     const result = selectedSlotsFromConfig(DEFAULT_PRIORITIZED_TIME_WINDOWS);
     expect(result.size).toBe(4);
     for (const slot of ALL_TIME_SLOT_KEYS) {
@@ -31,7 +20,7 @@ describe("selectedSlotsFromConfig", () => {
     }
   });
 
-  it("schliesst Slots aus, die in beiden Buckets 'off' sind", () => {
+  it("skips slots that are off on all days", () => {
     const config = buildTimeWindows(
       new Set<TimeSlotKey>(["morning", "evening"]),
     );
@@ -41,7 +30,7 @@ describe("selectedSlotsFromConfig", () => {
     ]);
   });
 
-  it("nimmt einen Slot auf, sobald er in irgendeinem Bucket aktiv ist", () => {
+  it("selects a slot that is only active on weekends", () => {
     const config: PrioritizedTimeWindowConfig = {
       weekdays: [
         { slot: "morning", startHour: 6, endHour: 11, priority: "off" },
@@ -53,7 +42,7 @@ describe("selectedSlotsFromConfig", () => {
     expect(selectedSlotsFromConfig(config).has("morning")).toBe(true);
   });
 
-  it("gibt fuer leere Buckets ein leeres Set zurueck", () => {
+  it("selects nothing for an empty config", () => {
     expect(
       selectedSlotsFromConfig({ weekdays: [], weekends: [] }).size,
     ).toBe(0);
@@ -61,7 +50,7 @@ describe("selectedSlotsFromConfig", () => {
 });
 
 describe("buildTimeWindows", () => {
-  it("setzt gewaehlte Slots auf 'favorite', abgewaehlte auf 'off'", () => {
+  it("turns selected slots into favorites and the rest off", () => {
     const config = buildTimeWindows(
       new Set<TimeSlotKey>(["morning", "afternoon"]),
     );
@@ -76,7 +65,7 @@ describe("buildTimeWindows", () => {
     }
   });
 
-  it("uebernimmt Start-/End-Stunden unveraendert aus den Defaults", () => {
+  it("keeps the default hours", () => {
     const config = buildTimeWindows(new Set(ALL_TIME_SLOT_KEYS));
     for (const bucket of ["weekdays", "weekends"] as const) {
       for (const slot of config[bucket]) {
@@ -89,14 +78,14 @@ describe("buildTimeWindows", () => {
     }
   });
 
-  it("belegt weekdays und weekends mit derselben Auswahl", () => {
+  it("treats weekdays and weekends alike", () => {
     const config = buildTimeWindows(new Set<TimeSlotKey>(["lunch"]));
     const active = (bucket: PrioritizedTimeWindowConfig["weekdays"]) =>
       bucket.filter((s) => s.priority !== "off").map((s) => s.slot);
     expect(active(config.weekdays)).toEqual(active(config.weekends));
   });
 
-  it("roundtrip: selectedSlotsFromConfig(buildTimeWindows(x)) === x", () => {
+  it("reading back returns the same selection", () => {
     const input = new Set<TimeSlotKey>(["morning", "evening"]);
     expect(
       [...selectedSlotsFromConfig(buildTimeWindows(input))].sort(),

@@ -1,250 +1,224 @@
-import {
-  deleteBlockById,
-  loadDbBlocksInRange,
-  persistBlock,
-} from "./db-blocks";
-import { deleteEvent, listOwnEvents, upsertEvent } from "./events";
-import type {
-  CalendarBlockStatus,
-  CalendarEventInput,
-  FetchedCalendarEvent,
-} from "./types";
+import { randomUUID } from "node:crypto";
 
-// ─── Konstanten ─────────────────────────────────────────────────────────────
+import { and, eq, gt, inArray, or } from "drizzle-orm";
 
-/** Marker, mit dem wir unsere eigenen Events im Kalender wiederfinden. */
-const REMOTE_SURF_MARKER_KEY = "remoteSurf";
-const REMOTE_SURF_MARKER_VALUE = "true";
-const SPOT_ID_KEY = "remoteSurfSpotId";
+import { errorMessage } from "@/lib/action-result";
+import { db } from "@/lib/db";
+import { calendarBlock, type CalendarBlock } from "@/lib/db/schema";
+import { overlaps } from "@/lib/sync/conflicts";
 
-/** Google color IDs — siehe Brief. */
-const COLOR_ID_GREEN = "2"; // Sage
-const COLOR_ID_YELLOW = "5"; // Banana
+import type { CalendarClient, ManagedEvent, SessionEvent } from "./types";
 
-const DESCRIPTION_FOOTER = "— managed by remote-surf";
-
-// ─── Public API ─────────────────────────────────────────────────────────────
-
-export interface SyncBlockInput {
-  spotName: string;
-  startUtc: Date;
-  endUtc: Date;
-  status: CalendarBlockStatus;
-  spotId: string;
-  matchScoreId?: string;
-  /** Optionaler Forecast-Summary-Text, kommt in die Event-Description. */
-  forecastSummary?: string;
-  /**
-   * Spot timezone (IANA name). Forwarded to the Google event so it renders
-   * at the spot's wall-clock time. Falls back to UTC when omitted.
-   */
-  timeZone?: string;
-}
-
-export interface SyncResult {
+export interface CalendarSyncResult {
   created: number;
   updated: number;
   deleted: number;
+  /** Single events that failed. Everything else went through. */
   errors: string[];
 }
 
+/**
+ * Makes the calendar match `sessions` between `now` and `until`: creates what
+ * is missing, updates what is there and removes what no longer fits. Running
+ * it twice changes nothing the second time.
+ *
+ * Hands off: events the user moved or resized, events that already started,
+ * and events of spots in `keepSpotIds` (their forecast could not be loaded,
+ * so there is no reason to believe the old plan is wrong).
+ */
 export async function syncCalendarBlocks(args: {
-  accessToken: string;
+  client: CalendarClient;
   userId: string;
   calendarId: string;
-  blocks: SyncBlockInput[];
-}): Promise<SyncResult> {
-  const { accessToken, userId, calendarId, blocks } = args;
-  const result: SyncResult = {
+  sessions: readonly SessionEvent[];
+  now: Date;
+  until: Date;
+  keepSpotIds: ReadonlySet<string>;
+}): Promise<CalendarSyncResult> {
+  const { client, userId, calendarId, now } = args;
+  const result: CalendarSyncResult = {
     created: 0,
     updated: 0,
     deleted: 0,
     errors: [],
   };
+  const attempt = async (label: string, work: () => Promise<void>) => {
+    try {
+      await work();
+    } catch (error: unknown) {
+      result.errors.push(`${label}: ${errorMessage(error)}`);
+    }
+  };
 
-  if (blocks.length === 0) {
-    // Wenn keine Blocks geliefert wurden, fassen wir bewusst nichts an —
-    // sonst loescht ein leerer Sync-Lauf alle Forecast-Blocker. Falls das
-    // explizit gewuenscht ist, muss der Caller die Aufrufer-Logik aendern.
-    return result;
-  }
-
-  const range = computeTimeRange(blocks);
-
-  // ── Existing Events von Google holen ─────────────────────────────────────
-  let existingEvents: FetchedCalendarEvent[] = [];
-  try {
-    existingEvents = await listOwnEvents({
-      accessToken,
-      calendarId,
-      timeMinUtc: range.min,
-      timeMaxUtc: range.max,
-      extendedPropertyKey: REMOTE_SURF_MARKER_KEY,
-      extendedPropertyValue: REMOTE_SURF_MARKER_VALUE,
-    });
-  } catch (error: unknown) {
-    result.errors.push(`listOwnEvents failed: ${getErrorMessage(error)}`);
-    return result;
-  }
-
-  // ── Existing CalendarBlock-Rows aus DB im Range ──────────────────────────
-  const existingDbBlocks = await loadDbBlocksInRange({
-    userId,
-    rangeMin: range.min,
-    rangeMax: range.max,
+  const events = await client.listManagedEvents(calendarId, {
+    from: now,
+    to: args.until,
   });
+  // Also the blocks of listed events that should be over by now: the user may
+  // have moved them to a later time.
+  const blocks = await db
+    .select()
+    .from(calendarBlock)
+    .where(
+      and(
+        eq(calendarBlock.userId, userId),
+        or(
+          gt(calendarBlock.endTime, now),
+          inArray(
+            calendarBlock.googleEventId,
+            events.map((event) => event.id),
+          ),
+        ),
+      ),
+    );
+  const blockByEventId = new Map(blocks.map((b) => [b.googleEventId, b]));
 
-  const existingEventsByKey = indexEvents(existingEvents);
-  const existingDbBlocksByEventId = new Map(
-    existingDbBlocks
-      .filter((b) => b.googleEventId)
-      .map((b) => [b.googleEventId as string, b] as const),
-  );
-
-  const touchedEventIds = new Set<string>();
-
-  // ── Pro Block: create oder update ────────────────────────────────────────
-  for (const block of blocks) {
-    const key = makeMatchKey(block.spotId, block.startUtc);
-    const existing = existingEventsByKey.get(key);
-
-    try {
-      if (existing) {
-        touchedEventIds.add(existing.id);
-
-        // Lock-Check: wenn der zugehoerige DB-Block lockedByUser=true ist,
-        // niemals das Event veraendern.
-        const dbBlock = existingDbBlocksByEventId.get(existing.id);
-        if (dbBlock?.lockedByUser) {
-          continue;
-        }
-
-        await upsertEvent({
-          accessToken,
-          existingEventId: existing.id,
-          input: buildEventInput({ calendarId, block }),
-        });
-        result.updated += 1;
-
-        await persistBlock({
-          userId,
-          calendarId,
-          spotId: block.spotId,
-          startUtc: block.startUtc,
-          endUtc: block.endUtc,
-          status: block.status,
-          matchScoreId: block.matchScoreId,
-          googleEventId: existing.id,
-          existingId: dbBlock?.id,
-        });
-      } else {
-        const created = await upsertEvent({
-          accessToken,
-          input: buildEventInput({ calendarId, block }),
-        });
-        result.created += 1;
-        touchedEventIds.add(created.googleEventId);
-
-        await persistBlock({
-          userId,
-          calendarId,
-          spotId: block.spotId,
-          startUtc: block.startUtc,
-          endUtc: block.endUtc,
-          status: block.status,
-          matchScoreId: block.matchScoreId,
-          googleEventId: created.googleEventId,
-        });
-      }
-    } catch (error: unknown) {
-      result.errors.push(
-        `upsert failed for spot=${block.spotId} start=${block.startUtc.toISOString()}: ${getErrorMessage(error)}`,
-      );
+  const untouchable: ManagedEvent[] = [];
+  const editable = new Map<string, ManagedEvent>();
+  for (const event of events) {
+    const block = blockByEventId.get(event.id);
+    if (isMoved(event) || block?.lockedByUser || event.start <= now) {
+      untouchable.push(event);
+      if (block) await followEvent(block, event);
+    } else {
+      editable.set(keyOf(event.spotId, event.start), event);
     }
   }
 
-  // ── Stale Events loeschen (existieren in Google, aber nicht in blocks) ──
-  for (const event of existingEvents) {
-    if (touchedEventIds.has(event.id)) continue;
+  // Blocks without a listed event. The event was deleted by the user, moved
+  // far away, or it is in the calendar that was selected before.
+  const listedIds = new Set(events.map((event) => event.id));
+  for (const block of blocks) {
+    if (block.googleEventId && listedIds.has(block.googleEventId)) continue;
+    await attempt("check an earlier event", async () => {
+      const event =
+        block.googleCalendarId && block.googleEventId
+          ? await client.getManagedEvent(
+              block.googleCalendarId,
+              block.googleEventId,
+            )
+          : null;
+      if (event) {
+        const isInPlace =
+          !isMoved(event) && !block.lockedByUser && event.start > now;
+        const hasToMove = isInPlace && block.googleCalendarId !== calendarId;
+        if (!hasToMove || args.keepSpotIds.has(event.spotId)) {
+          untouchable.push(event);
+          await followEvent(block, event);
+          return;
+        }
+        await client.deleteEvent(block.googleCalendarId ?? calendarId, event.id);
+        result.deleted += 1;
+      }
+      await db.delete(calendarBlock).where(eq(calendarBlock.id, block.id));
+    });
+  }
 
-    const dbBlock = existingDbBlocksByEventId.get(event.id);
-    if (dbBlock?.lockedByUser) continue;
-
-    try {
-      await deleteEvent({ accessToken, calendarId, eventId: event.id });
-      result.deleted += 1;
-      if (dbBlock) await deleteBlockById(dbBlock.id);
-    } catch (error: unknown) {
-      result.errors.push(
-        `delete failed for eventId=${event.id}: ${getErrorMessage(error)}`,
-      );
+  for (const session of args.sessions) {
+    if (
+      untouchable.some((event) =>
+        overlaps({ startUtc: event.start, endUtc: event.end }, session),
+      )
+    ) {
+      continue;
     }
+    await attempt(`${session.title}, ${session.startUtc.toISOString()}`, async () => {
+      const key = keyOf(session.spotId, session.startUtc);
+      const existing = editable.get(key);
+      let eventId: string;
+      if (existing) {
+        editable.delete(key);
+        eventId = existing.id;
+        await client.updateEvent(calendarId, eventId, session);
+        result.updated += 1;
+      } else {
+        eventId = (await client.createEvent(calendarId, session)).id;
+        result.created += 1;
+      }
+      await saveBlock({
+        userId,
+        calendarId,
+        session,
+        eventId,
+        existing: blockByEventId.get(eventId),
+      });
+    });
+  }
+
+  for (const event of editable.values()) {
+    if (args.keepSpotIds.has(event.spotId)) continue;
+    await attempt(`delete ${event.id}`, async () => {
+      await client.deleteEvent(calendarId, event.id);
+      await db
+        .delete(calendarBlock)
+        .where(
+          and(
+            eq(calendarBlock.userId, userId),
+            eq(calendarBlock.googleEventId, event.id),
+          ),
+        );
+      result.deleted += 1;
+    });
   }
 
   return result;
 }
 
-// ─── Internals ──────────────────────────────────────────────────────────────
-
-function computeTimeRange(blocks: SyncBlockInput[]): {
-  min: Date;
-  max: Date;
-} {
-  let minMs = blocks[0].startUtc.getTime();
-  let maxMs = blocks[0].endUtc.getTime();
-  for (const b of blocks) {
-    if (b.startUtc.getTime() < minMs) minMs = b.startUtc.getTime();
-    if (b.endUtc.getTime() > maxMs) maxMs = b.endUtc.getTime();
-  }
-  return { min: new Date(minMs), max: new Date(maxMs) };
-}
-
-function indexEvents(
-  events: FetchedCalendarEvent[],
-): Map<string, FetchedCalendarEvent> {
-  const map = new Map<string, FetchedCalendarEvent>();
-  for (const e of events) {
-    const spotId = e.extendedProperties?.[SPOT_ID_KEY];
-    if (!spotId) continue;
-    const key = makeMatchKey(spotId, e.start);
-    map.set(key, e);
-  }
-  return map;
-}
-
-function makeMatchKey(spotId: string, start: Date): string {
+function keyOf(spotId: string, start: Date): string {
   return `${spotId}|${start.getTime()}`;
 }
 
-function buildEventInput(args: {
-  calendarId: string;
-  block: SyncBlockInput;
-}): CalendarEventInput {
-  const { calendarId, block } = args;
-  const description = block.forecastSummary
-    ? `${block.forecastSummary}\n\n${DESCRIPTION_FOOTER}`
-    : DESCRIPTION_FOOTER;
-
-  return {
-    calendarId,
-    startUtc: block.startUtc,
-    endUtc: block.endUtc,
-    // Emoji ist Marker fuer den User im Kalender (laut Brief explizit erlaubt).
-    title: `\u{1F3C4} ${block.spotName}`,
-    description,
-    colorId: block.status === "green" ? COLOR_ID_GREEN : COLOR_ID_YELLOW,
-    status: block.status,
-    timeZone: block.timeZone,
-    extendedPropertyKey: REMOTE_SURF_MARKER_KEY,
-    extendedPropertyValue: REMOTE_SURF_MARKER_VALUE,
-    extraExtendedProperties: {
-      [SPOT_ID_KEY]: block.spotId,
-    },
-  };
+/** Moved, resized or turned into an all-day event since we wrote it. */
+function isMoved(event: ManagedEvent): boolean {
+  return (
+    event.start.getTime() !== event.plannedStart.getTime() ||
+    event.end.getTime() !== event.plannedEnd.getTime()
+  );
 }
 
-function getErrorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  return "Unknown error";
+/** Shows the event in the app where the user put it. */
+async function followEvent(
+  block: CalendarBlock,
+  event: ManagedEvent,
+): Promise<void> {
+  if (!isMoved(event)) return;
+  await db
+    .update(calendarBlock)
+    .set({
+      startTime: event.start,
+      endTime: event.end,
+      lockedByUser: true,
+      updatedAt: new Date(),
+    })
+    .where(eq(calendarBlock.id, block.id));
+}
+
+async function saveBlock(args: {
+  userId: string;
+  calendarId: string;
+  session: SessionEvent;
+  eventId: string;
+  existing: CalendarBlock | undefined;
+}): Promise<void> {
+  const values = {
+    startTime: args.session.startUtc,
+    endTime: args.session.endUtc,
+    status: args.session.status,
+    googleEventId: args.eventId,
+    googleCalendarId: args.calendarId,
+    updatedAt: new Date(),
+  };
+  if (args.existing) {
+    await db
+      .update(calendarBlock)
+      .set(values)
+      .where(eq(calendarBlock.id, args.existing.id));
+    return;
+  }
+  await db.insert(calendarBlock).values({
+    ...values,
+    id: randomUUID(),
+    userId: args.userId,
+    spotId: args.session.spotId,
+  });
 }

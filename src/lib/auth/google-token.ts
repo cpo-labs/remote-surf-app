@@ -1,91 +1,58 @@
 import { and, desc, eq } from "drizzle-orm";
+import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { account } from "@/lib/db/schema";
 
-interface GoogleTokens {
-  accessToken: string;
-  refreshToken?: string;
-  expiresAt?: Date;
-}
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+/** Refresh a little early, so the token survives the whole sync. */
+const REFRESH_MARGIN_MS = 60_000;
 
-/**
- * Reads the most recent Google account row for the user and refreshes the
- * access token if needed (or about to expire in <60s).
- */
+const tokenSchema = z.object({
+  access_token: z.string(),
+  expires_in: z.number(),
+  /** Google sometimes rotates it. */
+  refresh_token: z.string().optional(),
+});
+
+/** Valid access token, or null when the user has to sign in again. */
 export async function getGoogleAccessToken(
   userId: string,
 ): Promise<string | null> {
-  const [row] = await db
+  const [login] = await db
     .select()
     .from(account)
     .where(and(eq(account.userId, userId), eq(account.providerId, "google")))
     .orderBy(desc(account.updatedAt))
     .limit(1);
+  if (!login?.accessToken) return null;
 
-  if (!row?.accessToken) return null;
+  const expiresAt = login.accessTokenExpiresAt?.getTime() ?? 0;
+  if (expiresAt - Date.now() > REFRESH_MARGIN_MS) return login.accessToken;
+  if (!login.refreshToken) return null;
 
-  const now = Date.now();
-  const expiresAt = row.accessTokenExpiresAt?.getTime();
-  const needsRefresh = expiresAt ? expiresAt - now < 60_000 : false;
-
-  if (!needsRefresh) return row.accessToken;
-
-  if (!row.refreshToken) return row.accessToken;
-
-  try {
-    const refreshed = await refreshGoogleToken(row.refreshToken);
-    await db
-      .update(account)
-      .set({
-        accessToken: refreshed.accessToken,
-        // Google may rotate the refresh token; persist new one or keep existing.
-        refreshToken: refreshed.refreshToken ?? row.refreshToken,
-        accessTokenExpiresAt: refreshed.expiresAt,
-        updatedAt: new Date(),
-      })
-      .where(eq(account.id, row.id));
-    return refreshed.accessToken;
-  } catch (error: unknown) {
-    console.error("[google-token] refresh failed", error);
-    return row.accessToken;
-  }
-}
-
-async function refreshGoogleToken(refreshToken: string): Promise<GoogleTokens> {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  if (!clientId || !clientSecret) {
-    throw new Error("Google OAuth credentials not configured");
-  }
-
-  const response = await fetch("https://oauth2.googleapis.com/token", {
+  const response = await fetch(TOKEN_URL, {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: refreshToken,
+      client_id: process.env.GOOGLE_CLIENT_ID ?? "",
+      client_secret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+      refresh_token: login.refreshToken,
       grant_type: "refresh_token",
     }),
   });
-
   if (!response.ok) {
-    const body = await response.text();
-    throw new Error(`Token refresh failed: ${response.status} ${body}`);
+    console.error(`[google] token refresh failed with ${response.status}`);
+    return null;
   }
-
-  const data = (await response.json()) as {
-    access_token: string;
-    expires_in?: number;
-    refresh_token?: string;
-  };
-
-  return {
-    accessToken: data.access_token,
-    refreshToken: data.refresh_token,
-    expiresAt: data.expires_in
-      ? new Date(Date.now() + data.expires_in * 1000)
-      : undefined,
-  };
+  const token = tokenSchema.parse(await response.json());
+  await db
+    .update(account)
+    .set({
+      accessToken: token.access_token,
+      refreshToken: token.refresh_token ?? login.refreshToken,
+      accessTokenExpiresAt: new Date(Date.now() + token.expires_in * 1000),
+      updatedAt: new Date(),
+    })
+    .where(eq(account.id, login.id));
+  return token.access_token;
 }

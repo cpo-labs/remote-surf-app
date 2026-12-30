@@ -1,12 +1,19 @@
-import { google, type calendar_v3 } from "googleapis";
+import { getGoogleAccessToken } from "@/lib/auth/google-token";
+import { demoCalendarClient } from "@/lib/demo/calendar";
+import { isDemoMode } from "@/lib/demo/mode";
+import { getOrCreateSettings } from "@/lib/settings/repository";
 
-/**
- * Erstellt einen Google-Calendar-Client mit einem bereits gueltigen
- * Access-Token. Refresh / Token-Persistierung liegt ausserhalb dieses Moduls
- * (better-auth uebernimmt das).
- */
-export function calendarClient(accessToken: string): calendar_v3.Calendar {
-  const auth = new google.auth.OAuth2();
-  auth.setCredentials({ access_token: accessToken });
-  return google.calendar({ version: "v3", auth });
+import { GOOGLE_NOT_CONNECTED_ERROR } from "./errors";
+import { googleCalendarClient } from "./google";
+import type { CalendarClient } from "./types";
+
+/** Calendar of the user. Throws `GOOGLE_NOT_CONNECTED_ERROR` without a login. */
+export async function calendarClientFor(userId: string): Promise<CalendarClient> {
+  if (isDemoMode()) return demoCalendarClient(userId);
+  const [token, settings] = await Promise.all([
+    getGoogleAccessToken(userId),
+    getOrCreateSettings(userId),
+  ]);
+  if (!token) throw new Error(GOOGLE_NOT_CONNECTED_ERROR);
+  return googleCalendarClient(token, settings.calendarTag);
 }

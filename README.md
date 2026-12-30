@@ -1,181 +1,141 @@
+![remote-surf: planned sessions for the next ten days, and the spots behind them](docs/images/hero.png)
+
 # remote-surf
 
 [![CI](https://github.com/cpo-labs/remote-surf-app/actions/workflows/ci.yml/badge.svg)](https://github.com/cpo-labs/remote-surf-app/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](.nvmrc)
 
-> Forecast-driven calendar blocking for surfers. The wave decides when you go.
+A self-hosted web app that compares the surf forecast with the conditions you like and blocks the matching hours in your Google Calendar.
 
-`remote-surf` flips the usual logic around: instead of checking surf forecasts
-and hoping you still have time in the day, it watches the forecast for your
-favorite spots and **pre-blocks calendar slots** when conditions match your
-preferences — before meetings and appointments can claim them.
+Surf apps show forecasts, calendars show meetings. Checking one against the other is manual work, and by the time you have done it the good morning is taken. remote-surf does it for you: it plans the best sessions of the next ten days and updates them when the forecast changes.
 
-The bet: surf sessions that are already on the calendar in the right
-conditions, at the right spots, in your preferred time windows, actually
-happen. Surf sessions that aren't, usually don't.
+## Try it
 
-## Status
+You need [Node.js](https://nodejs.org) 22.12 or newer.
 
-**Alpha. Built for one user, opened up for others to try.**
+```bash
+git clone https://github.com/cpo-labs/remote-surf-app.git
+cd remote-surf-app
+npm ci
+npm run demo
+```
 
-This is a personal project that grew far enough to share. It works for the
-author's use case (single user, Google Calendar, European spots). It is
-self-hostable, locally runnable, and uses SQLite. Production-readiness for
-other setups is not guaranteed — issues and PRs welcome.
+Open http://localhost:3000 and click "Open the demo". There is no Google account, no API key and no configuration involved. The demo uses three spots in Portugal, an invented forecast and a calendar that only exists in a local file. It starts fresh every time.
 
 ## What it does
 
-- Pulls multi-source surf forecasts (wave height, period, direction, wind,
-  tide) for spots you select
-- Matches forecast windows against your preferences (which conditions count
-  as "surfable" for you, on which spots, at which times of day)
-- Writes matched windows as blocks into your Google Calendar — automatically,
-  before meetings can land there
-- Re-syncs on a schedule so forecast revisions update your calendar in near
-  real-time
+![Dashboard with spots on the left and the planned week on the right](docs/images/week-desktop.png)
 
-## Tech stack
+- **Plans sessions.** Dark blocks are good conditions and mark you as busy. Outlined blocks are okay and leave the time free, so others can still book it.
+- **Explains itself.** A spot without a session says what got in the way, and on how many days.
+- **Respects your day.** Sessions only land in the time windows you allow, in daylight, and never more per day than you want.
+- **Picks the best spot.** If several work at the same time, the better score wins. Favorites get a bonus.
+- **Keeps its hands off.** Move or resize a session in your calendar and it stays where you put it. Appointments it did not write are never changed, also not those of other remote-surf users in a shared calendar.
 
-- **Frontend**: Next.js 16 (App Router), React 19, TypeScript, Tailwind v4
-- **Backend**: Next.js server actions, Drizzle ORM, SQLite (via
-  `better-sqlite3`)
-- **Auth**: `better-auth` with Google OAuth
-- **Map**: Leaflet + OpenStreetMap (Nominatim for geocoding)
-- **Calendar**: Google Calendar API
-- **Forecast sources**: Open-Meteo Marine, multi-source merge with
-  divergence detection
-- **Testing**: Playwright (E2E), Vitest (unit), coverage via v8
+You describe each spot once: which waves you like, where the beach looks, how much wind from which side is fine, and which tide works.
 
-## Quick start
+![Setting the swell direction of a spot, shown as a cone on the map](docs/images/spot-desktop.png)
 
-```bash
-# 1. Clone
-git clone https://github.com/cpo-labs/remote-surf-app.git
-cd remote-surf-app
+It works on the phone too and can be installed as an app. The interface comes in English and German.
 
-# 2. Install
-npm install
+| Week | Spots | Schedule |
+| --- | --- | --- |
+| ![Week view on a phone](docs/images/week-mobile.png) | ![Spot list on a phone](docs/images/spots-mobile.png) | ![Schedule settings on a phone](docs/images/schedule-mobile.png) |
 
-# 3. Configure
-cp .env.example .env.local
-# → fill in GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, AUTH_SECRET, etc.
+## Use it with your own calendar
 
-# 4. Initialize the database
-npm run db:push
+1. Create an OAuth client in the Google Cloud Console. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#google-sign-in) lists the steps.
+2. Create your configuration and fill in the first four values:
 
-# 5. Run
-npm run dev
-# → http://localhost:3000
-```
+   ```bash
+   cp .env.example .env.local
+   ```
 
-You'll need:
+3. Create the database and start the app:
 
-- A Google Cloud project with OAuth 2.0 credentials + Calendar API enabled
-- An `AUTH_SECRET` for `better-auth` (any 32+ character random string)
-- Locally writable disk for the SQLite database
+   ```bash
+   npm run db:migrate
+   npm run build
+   npm start
+   ```
 
-See [`.env.example`](.env.example) for the full list.
-
-## Documentation
-
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — full module map, forecast
-  pipeline, match engine, calendar sync.
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Google OAuth setup, env vars,
-  self-hosting options, smoke tests.
+Sign in at http://localhost:3000. A short wizard asks for a calendar, your time windows and the first spot.
 
 ## How it works
 
-```
-┌─────────────────┐   ┌──────────────────┐   ┌─────────────────────┐
-│  Forecast APIs  │ → │  Multi-source    │ → │  Match engine       │
-│  (Open-Meteo,   │   │  merge + tide    │   │  (your prefs ×      │
-│  others…)       │   │  resolution      │   │   forecast windows) │
-└─────────────────┘   └──────────────────┘   └──────────┬──────────┘
-                                                        │
-┌─────────────────┐   ┌──────────────────┐   ┌──────────▼──────────┐
-│ Google Calendar │ ← │  Sync engine     │ ← │  Matched sessions   │
-│  (blocks live   │   │  (idempotent,    │   │  (with reasoning)   │
-│  here)          │   │  diff-aware)     │   │                     │
-└─────────────────┘   └──────────────────┘   └─────────────────────┘
+```mermaid
+flowchart LR
+  A[Forecast sources] --> B[(SQLite)]
+  B --> C[Rate every hour<br>against your conditions]
+  C --> D[Cut into sessions<br>and pick the best]
+  D --> E[Google Calendar]
+  E -. moved events .-> D
 ```
 
-Key design choices:
+Each sync runs through the same steps:
 
-- **Forecast persistence**: forecasts are cached locally so you can re-run
-  matching without hammering APIs and to detect when revisions change
-  earlier decisions.
-- **Idempotent calendar sync**: re-running the sync never creates duplicate
-  events. Events carry a deterministic external ID derived from spot + time
-  window.
-- **Multi-source divergence detection**: when two forecast sources disagree
-  significantly for the same spot/time, the match engine flags the window
-  rather than silently picking one.
+1. Fetch wave height, period, direction and wind per hour from [Open-Meteo](https://open-meteo.com) and store them.
+2. Rate each hour. Outside your limits means red. Inside, the score from 0 to 100 drops with the distance from the ideal: little wind, medium height, long period.
+3. Cut your time windows into sessions. A session is as good as its worst hour.
+4. Drop overlaps and everything beyond the daily maximum, best score first.
+5. Create, update or delete calendar events until the calendar matches the plan.
 
-## Project structure
+The rating is plain arithmetic in [`src/lib/match/engine.ts`](src/lib/match/engine.ts), without any model behind it. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the modules.
 
-```
-remote-surf/
-├── src/
-│   ├── app/              Next.js App Router pages + server actions
-│   ├── components/       UI components (dashboard, map, settings)
-│   ├── lib/
-│   │   ├── auth/         better-auth config + Google token handling
-│   │   ├── db/           Drizzle schema + connection
-│   │   ├── forecast/     Forecast fetching, merging, persistence
-│   │   ├── match/        Match engine (preferences × forecast)
-│   │   ├── spots/        Spot model + OSM enrichment
-│   │   └── sync/         Google Calendar sync (idempotent)
-│   └── ...
-├── drizzle/              SQL migrations
-├── scripts/              Dev/diagnostic scripts (not deployed)
-├── tests/                Playwright E2E + Vitest unit tests
-└── public/               Static assets
-```
+## Configuration
 
-## Roadmap
+All settings are environment variables. For local use they live in `.env.local`.
 
-This is early. Concretely planned:
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `BETTER_AUTH_SECRET` | yes | Signs session cookies. `openssl rand -base64 32` creates one. |
+| `BETTER_AUTH_URL` | yes | Address of the app, e.g. `http://localhost:3000`. |
+| `GOOGLE_CLIENT_ID` | yes | OAuth client from the Google Cloud Console. |
+| `GOOGLE_CLIENT_SECRET` | yes | Belongs to the client id. |
+| `DATABASE_URL` | no | SQLite file or libSQL server. Default: `file:./data/remote-surf.db`. |
+| `DATABASE_AUTH_TOKEN` | no | Only for a libSQL server such as Turso. |
+| `CRON_SECRET` | no | Opens `/api/cron/sync`, so sessions update while the page is closed. |
+| `WORLDTIDES_API_KEY` | no | Tide heights from [WorldTides](https://www.worldtides.info), a paid API. |
 
-- More forecast sources + source-quality weighting
-- Tide-window matching with explicit safety margins
-- Spot enrichment from OSM (break type, hazard hints)
-- Multi-user support (currently scoped to one user per instance)
-- MCP server so AI assistants can query "is there a session worth taking
-  tomorrow morning?"
+### Add a forecast source
 
-## Deploying publicly
+Sources are small objects behind one interface. Implement `ForecastProvider` from [`src/lib/forecast/types.ts`](src/lib/forecast/types.ts) and add it to the list in [`src/lib/forecast/providers/index.ts`](src/lib/forecast/providers/index.ts). Its `rank` decides which source wins when several deliver the same value. The rest fills the gaps. `minIntervalMinutes` limits how often it is asked about the same spot.
 
-If you host this under a jurisdiction that requires a legal imprint or
-privacy disclosure (e.g. Germany / DSGVO), add your own `/impressum` and
-`/datenschutz` routes — they were deliberately removed from the open-source
-codebase because they are operator-specific and not part of the application
-itself. Linking them from the footer/menu is up to you.
+Please check the terms of a source before you use it. Contributions that scrape websites or use somebody's login will not be merged.
 
-## Contributing
+## Limits
 
-PRs welcome — please open an issue first to discuss bigger changes since the
-internal architecture is still moving.
+- **The forecast is for open water.** Open-Meteo knows nothing about the sandbank or the headland at your spot. Expect to adjust the wave height range once or twice.
+- **Pins on land get no waves.** Close to shore the wave model can hit a land cell. Put the pin a little out to sea.
+- **Ten days at most.** From day eight on the forecast is a trend, and the app marks it as such.
+- **No free tide data.** Without a WorldTides key the tide preference has no effect. That integration is tested against sample responses, not against the live service.
+- **"Sync now" does not always fetch.** Open-Meteo is asked at most every 15 minutes per spot, WorldTides once a day. In between the stored forecast is used.
+- **Deleted sessions come back.** If you delete a session in Google Calendar and the conditions still match, the next sync creates it again. Move it instead, or change the spot.
+- **Google Calendar only,** and five spots per person.
+- **Google's 7-day limit.** While your OAuth app is in testing mode, Google ends the login after seven days and you have to sign in again.
+- **Alpha.** The database layout can still change between versions.
 
-Quick start for contributors:
+## Development
 
 ```bash
-npm install
-npm run db:push      # initialize SQLite
-npm run dev          # start dev server
-npm run test:unit    # unit tests
-npm run test:e2e     # E2E (requires Playwright browsers installed)
+npm run dev          # with your own .env.local
+npm run lint
+npm run typecheck
+npm run test:unit
+npm run build
 ```
 
-Code style is enforced via ESLint + TypeScript strict mode.
+The end-to-end tests start the demo by themselves and click through it. They need a browser once:
 
-## License
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
 
-[MIT](LICENSE) — do what you want, no warranty.
+Built with Next.js, React, TypeScript, Tailwind CSS, Drizzle, better-auth and Leaflet. Bug reports and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Credits
+## License and credits
 
-Forecast data: [Open-Meteo](https://open-meteo.com) (free, no API key
-required for basic use), among others.
+[MIT](LICENSE). Made by CPO / AppSales Labs.
 
-Map tiles: [OpenStreetMap](https://www.openstreetmap.org) contributors.
+Forecast data by [Open-Meteo](https://open-meteo.com) (CC BY 4.0, the free API is for non-commercial use). Maps by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.

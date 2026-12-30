@@ -38,7 +38,7 @@ describe("parseAcceptLanguage", () => {
     expect(parseAcceptLanguage("fr-FR,fr;q=0.9")).toBe("en");
   });
 
-  it("picks the first supported tag in order — de before en", () => {
+  it("picks the first supported tag in order", () => {
     expect(parseAcceptLanguage("fr,de;q=0.9,en;q=0.8")).toBe("de");
   });
 
@@ -52,8 +52,6 @@ describe("parseAcceptLanguage", () => {
   });
 
   it("does not treat a substring match as a language tag", () => {
-    // "den" / "english" duerfen NICHT als de/en durchgehen — nur exakte Tags
-    // oder `xx-`-Varianten zaehlen.
     expect(parseAcceptLanguage("den,english")).toBe("en");
   });
 });

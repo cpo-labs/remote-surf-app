@@ -1,25 +1,22 @@
-// Public types shared by all forecast providers and downstream consumers.
-//
-// A ForecastPoint is a single time-slot snapshot for one spot. Optional fields
-// mean "this provider didn't supply it" — downstream code MUST tolerate gaps
-// because no single free source covers swell + wind + tide cleanly.
+import type { TideState } from "@/lib/match/types";
 
-export type TideState = "low" | "mid" | "high";
-
+/**
+ * Forecast for one spot at one hour. Every value is optional because no free
+ * source covers swell, wind and tide alike. Missing means unknown, not zero.
+ */
 export interface ForecastPoint {
   validAt: Date;
   swellHeightM?: number;
   swellPeriodS?: number;
+  /** Direction the swell comes from, in degrees. */
   swellDirectionDeg?: number;
-  windWaveHeightM?: number;
+  swellEnergyKjm2?: number;
   windSpeedKts?: number;
+  /** Direction the wind comes from, in degrees. */
   windDirectionDeg?: number;
+  /** Height above chart datum. */
   tideHeightM?: number;
   tideState?: TideState;
-  // Derived swell energy in kJ/m², computed from swellHeightM and
-  // swellPeriodS. Providers populate this themselves when both inputs are
-  // available.
-  swellEnergyKjm2?: number;
 }
 
 export interface ForecastFetchArgs {
@@ -27,16 +24,30 @@ export interface ForecastFetchArgs {
   lng: number;
   fromUtc: Date;
   toUtc: Date;
-  /**
-   * IANA timezone of the spot (e.g. "Europe/Lisbon"). Forwarded by the sync
-   * orchestrator. Only relevant for providers that deliver data in
-   * spot-local time and must map to UTC internally. Optional — providers
-   * that don't need it ignore it.
-   */
-  timezone?: string | null;
 }
 
+/** Values that belong together and should come from the same source. */
+export type FieldGroup = "swell" | "wind" | "tide";
+
+/**
+ * A forecast source. To add your own, implement this interface and list the
+ * object in `providers/index.ts`.
+ */
 export interface ForecastProvider {
-  readonly id: string; // "open-meteo-marine" | "stormglass" | "worldtides"
+  /** Stored with every row. Changing it orphans the rows already saved. */
+  readonly id: string;
+  /**
+   * Which provider wins when several deliver the same value for the same
+   * hour. Higher wins, a missing group counts as 0.
+   */
+  readonly rank: Partial<Record<FieldGroup, number>>;
+  /**
+   * Time between two fetches for the same spot. Sync requests in between use
+   * what is stored. Set it high if every request costs money.
+   */
+  readonly minIntervalMinutes: number;
+  /** False skips the provider, e.g. because its API key is not set. */
+  isEnabled(): boolean;
+  /** Hourly points in UTC. Throw on failure, other providers keep running. */
   fetch(args: ForecastFetchArgs): Promise<ForecastPoint[]>;
 }

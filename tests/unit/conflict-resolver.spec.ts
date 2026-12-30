@@ -5,20 +5,6 @@ import {
   type ConflictCandidate,
 } from "@/lib/sync/conflicts";
 
-/**
- * Tests fuer den Slot-Konflikt-Resolver in sync/actions.ts.
- *
- * Konflikt-Definition: zwei Slots mit ueberlappenden [startUtc, endUtc].
- * Bei Ueberlappung gewinnt der hoehere EFFECTIVE-Score
- * (raw × spot-priority × time-slot-priority), dann green > yellow,
- * dann frueherer Start.
- *
- * Effective-Score-Faktoren:
- *   - Spot:  favorite=1.25, alternative=0.75
- *   - Time:  favorite=1.0,  alternative=0.6, off=N/A (filtered upstream)
- *   - Max-Boost: favorite × favorite = 1.25, Min: alt × alt = 0.45
- */
-
 const baseDate = new Date("2026-06-15T08:00:00Z");
 
 function makeCandidate(
@@ -41,7 +27,7 @@ function makeCandidate(
 }
 
 describe("resolveSlotConflicts", () => {
-  it("Keine Konflikte: alle Slots bleiben", () => {
+  it("keeps everything without an overlap", () => {
     const slots = [
       makeCandidate({
         spotId: "a",
@@ -58,7 +44,7 @@ describe("resolveSlotConflicts", () => {
     expect(result.length).toBe(2);
   });
 
-  it("Ueberlappung: hoeherer Raw-Score gewinnt (gleiche Priority)", () => {
+  it("the higher score wins", () => {
     const slots = [
       makeCandidate({ spotId: "low-score", score: 60 }),
       makeCandidate({ spotId: "high-score", score: 90 }),
@@ -68,7 +54,7 @@ describe("resolveSlotConflicts", () => {
     expect(result[0]!.spotId).toBe("high-score");
   });
 
-  it("Ueberlappung: favorite mit Score 70 schlaegt alternative mit Score 80", () => {
+  it("a favorite with 70 beats an alternative with 80", () => {
     // favorite: 70 × 1.25 = 87.5
     // alternative: 80 × 0.75 = 60
     const slots = [
@@ -80,9 +66,8 @@ describe("resolveSlotConflicts", () => {
     expect(result[0]!.spotId).toBe("fav-70");
   });
 
-  it("Time-Slot-Priority spielt mit", () => {
-    // a: 70 (fav spot) × 0.6 (alt time) = 42
-    // b: 60 (fav spot) × 1.0 (fav time) = 60
+  it("the priority of the time window counts as well", () => {
+    // a: 70 × 1.25 × 0.75 = 65.6, b: 60 × 1.25 × 1.25 = 93.8
     const slots = [
       makeCandidate({
         spotId: "a",
@@ -102,7 +87,7 @@ describe("resolveSlotConflicts", () => {
     expect(result[0]!.spotId).toBe("b");
   });
 
-  it("Bei gleichem Effective-Score: green schlaegt yellow", () => {
+  it("green beats yellow at the same score", () => {
     const slots = [
       makeCandidate({
         spotId: "yellow-one",
@@ -122,7 +107,7 @@ describe("resolveSlotConflicts", () => {
     expect(result[0]!.spotId).toBe("green-one");
   });
 
-  it("Bei gleichem Effective-Score + gleichem Status: fruehester Start gewinnt", () => {
+  it("the earlier start wins a tie", () => {
     const slots = [
       makeCandidate({
         spotId: "later",
@@ -144,7 +129,7 @@ describe("resolveSlotConflicts", () => {
     expect(result[0]!.spotId).toBe("earlier");
   });
 
-  it("Drei ueberlappende Slots: nur der beste bleibt", () => {
+  it("only the best of three overlapping slots stays", () => {
     const slots = [
       makeCandidate({ spotId: "low", score: 50 }),
       makeCandidate({ spotId: "mid", score: 70 }),
@@ -155,9 +140,8 @@ describe("resolveSlotConflicts", () => {
     expect(result[0]!.spotId).toBe("high");
   });
 
-  it("Mehrere disjunkte Konflikt-Gruppen werden separat aufgeloest", () => {
+  it("resolves separate overlaps separately", () => {
     const slots = [
-      // Gruppe 1: 8-10
       makeCandidate({
         spotId: "g1-loser",
         startUtc: new Date("2026-06-15T08:00:00Z"),
@@ -170,7 +154,6 @@ describe("resolveSlotConflicts", () => {
         endUtc: new Date("2026-06-15T10:30:00Z"),
         score: 90,
       }),
-      // Gruppe 2: 14-16 (disjunkt zu Gruppe 1)
       makeCandidate({
         spotId: "g2-loser",
         startUtc: new Date("2026-06-15T14:00:00Z"),
@@ -191,16 +174,16 @@ describe("resolveSlotConflicts", () => {
     );
   });
 
-  it("Leerer Input → leerer Output", () => {
+  it("returns nothing for nothing", () => {
     expect(resolveSlotConflicts([])).toEqual([]);
   });
 
-  it("Single-Slot bleibt unveraendert", () => {
+  it("leaves a single slot alone", () => {
     const single = makeCandidate({ spotId: "lonely" });
     expect(resolveSlotConflicts([single])).toEqual([single]);
   });
 
-  it("Output ist nach startUtc aufsteigend sortiert", () => {
+  it("returns slots in order of time", () => {
     const slots = [
       makeCandidate({
         spotId: "evening",

@@ -1,8 +1,9 @@
-// Tiny geo helpers — no external deps. Good enough for visualisations at the
-// ~10 km scale we use here (cone overlays for swell direction).
-
 const EARTH_RADIUS_M = 6_371_000;
-const EARTH_RADIUS_KM = 6_371;
+
+export interface LatLng {
+  lat: number;
+  lng: number;
+}
 
 function toRad(deg: number): number {
   return (deg * Math.PI) / 180;
@@ -12,72 +13,46 @@ function toDeg(rad: number): number {
   return (rad * 180) / Math.PI;
 }
 
-/** Compute destination point from a start, an initial bearing (deg), and a
- *  distance (meters). Returns [lat, lng]. */
-export function destination(
-  start: { lat: number; lng: number },
+/** Point reached from `start` after `distanceM` on the given bearing. */
+function destination(
+  start: LatLng,
   bearingDeg: number,
   distanceM: number,
 ): [number, number] {
-  const δ = distanceM / EARTH_RADIUS_M;
-  const θ = toRad(bearingDeg);
-  const φ1 = toRad(start.lat);
-  const λ1 = toRad(start.lng);
-
-  const sinφ2 =
-    Math.sin(φ1) * Math.cos(δ) + Math.cos(φ1) * Math.sin(δ) * Math.cos(θ);
-  const φ2 = Math.asin(sinφ2);
-  const y = Math.sin(θ) * Math.sin(δ) * Math.cos(φ1);
-  const x = Math.cos(δ) - Math.sin(φ1) * sinφ2;
-  const λ2 = λ1 + Math.atan2(y, x);
-
-  return [toDeg(φ2), ((toDeg(λ2) + 540) % 360) - 180];
-}
-
-/** Returns a polygon ring for a wedge / sector starting at `center`, opening
- *  between two bearings (in degrees, clockwise from N), with the given radius.
- *  The ring is suitable for Leaflet `<Polygon positions={...} />`.
- *
- *  Handles wrap-around at 360°: if `endDeg < startDeg`, we sweep over north. */
-export function wedgePolygon(args: {
-  center: { lat: number; lng: number };
-  startDeg: number;
-  endDeg: number;
-  radiusM: number;
-  steps?: number;
-}): [number, number][] {
-  const { center, startDeg, endDeg, radiusM, steps = 24 } = args;
-
-  let arc = endDeg - startDeg;
-  if (arc <= 0) arc += 360;
-
-  const points: [number, number][] = [[center.lat, center.lng]];
-  for (let i = 0; i <= steps; i++) {
-    const bearing = (startDeg + (arc * i) / steps) % 360;
-    points.push(destination(center, bearing, radiusM));
-  }
-  points.push([center.lat, center.lng]);
-  return points;
+  const distance = distanceM / EARTH_RADIUS_M;
+  const bearing = toRad(bearingDeg);
+  const lat1 = toRad(start.lat);
+  const sinLat2 =
+    Math.sin(lat1) * Math.cos(distance) +
+    Math.cos(lat1) * Math.sin(distance) * Math.cos(bearing);
+  const lng2 =
+    toRad(start.lng) +
+    Math.atan2(
+      Math.sin(bearing) * Math.sin(distance) * Math.cos(lat1),
+      Math.cos(distance) - Math.sin(lat1) * sinLat2,
+    );
+  return [toDeg(Math.asin(sinLat2)), ((toDeg(lng2) + 540) % 360) - 180];
 }
 
 /**
- * Great-circle distance in kilometers between two lat/lng points using the
- * Haversine formula. Accurate enough for the ~10-100 km scale we compare
- * here (user pin vs. picked external spot, area-radius checks).
+ * Outline of a pie slice on the map, clockwise from `startDeg` to `endDeg`.
+ * An end before the start runs across north.
  */
-export function haversineKm(
-  lat1: number,
-  lng1: number,
-  lat2: number,
-  lng2: number,
-): number {
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) *
-      Math.cos(toRad(lat2)) *
-      Math.sin(dLng / 2) ** 2;
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return EARTH_RADIUS_KM * c;
+export function wedgePolygon(args: {
+  center: LatLng;
+  startDeg: number;
+  endDeg: number;
+  radiusM: number;
+}): [number, number][] {
+  const STEPS = 24;
+  const width = args.endDeg - args.startDeg;
+  const arc = width <= 0 ? width + 360 : width;
+  const center: [number, number] = [args.center.lat, args.center.lng];
+  return [
+    center,
+    ...Array.from({ length: STEPS + 1 }, (_, i) =>
+      destination(args.center, args.startDeg + (arc * i) / STEPS, args.radiusM),
+    ),
+    center,
+  ];
 }

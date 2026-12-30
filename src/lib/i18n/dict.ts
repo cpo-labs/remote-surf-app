@@ -1,69 +1,37 @@
 import de from "./de.json";
 import en from "./en.json";
 
-/**
- * Unterstuetzte UI-Sprachen. Default ist `"de"` — der Initial-Stand der App.
- * Toggle im Header schaltet pro User (persistiert in `user_settings.locale`).
- *
- * Bewusst kein next-intl / react-i18next: fuer DE/EN ohne Plural-Rules /
- * ICU-MessageFormat reicht ein eigener Dictionary-Loader. Bundle-Cost ist
- * praktisch null (zwei JSON-Files, keine Runtime).
- */
 export type Locale = "de" | "en";
 
-export const LOCALES: readonly Locale[] = ["de", "en"];
-export const DEFAULT_LOCALE: Locale = "de";
+export const LOCALES: readonly Locale[] = ["en", "de"];
 
-const DICTS = { de, en } as const;
+/** Every dotted path in en.json that leads to a text. */
+type PathsOf<T> = {
+  [K in keyof T & string]: T[K] extends string ? K : `${K}.${PathsOf<T[K]>}`;
+}[keyof T & string];
 
-type DictNode =
-  | string
-  | { [key: string]: DictNode };
+export type MessageKey = PathsOf<typeof en>;
+export type MessageParams = Record<string, string | number>;
 
-/**
- * Dot-Path-Lookup im Dictionary. Key z.B. `"header.signIn"` → Wert string.
- * Fallback-Strategie:
- *   1. Treffer in der angeforderten Locale → zurueck.
- *   2. Treffer in DEFAULT_LOCALE → zurueck (verhindert Bruch bei fehlenden
- *      Translations in der Zweit-Sprache).
- *   3. Key roh zurueck (devtool-Signal: "diese Translation fehlt komplett").
- *
- * `params`-Ersetzung: `{name}` → entsprechender Wert. Mehrfach-Vorkommen
- * werden alle ersetzt (global regex).
- */
+const MESSAGES: Record<Locale, unknown> = { de, en };
+
+/** Looks up a text and fills in `{placeholders}`. Falls back to English. */
 export function t(
   locale: Locale,
-  key: string,
-  params?: Record<string, string | number>,
+  key: MessageKey,
+  params: MessageParams = {},
 ): string {
-  const primary = resolveKey(DICTS[locale], key);
-  const fallback =
-    primary === null && locale !== DEFAULT_LOCALE
-      ? resolveKey(DICTS[DEFAULT_LOCALE], key)
-      : null;
-  const raw = primary ?? fallback ?? key;
-  if (!params) return raw;
-  return applyParams(raw, params);
+  const text = lookUp(MESSAGES[locale], key) ?? lookUp(en, key) ?? key;
+  return text.replace(/\{(\w+)\}/g, (placeholder, name: string) =>
+    String(params[name] ?? placeholder),
+  );
 }
 
-function resolveKey(dict: DictNode, key: string): string | null {
-  const parts = key.split(".");
-  let cursor: DictNode = dict;
-  for (const part of parts) {
-    if (typeof cursor !== "object" || cursor === null) return null;
-    if (!(part in cursor)) return null;
-    cursor = cursor[part];
+function lookUp(messages: unknown, key: string): string | undefined {
+  let node = messages;
+  for (const part of key.split(".")) {
+    if (typeof node !== "object" || node === null) return undefined;
+    node = (node as Record<string, unknown>)[part];
   }
-  return typeof cursor === "string" ? cursor : null;
-}
-
-function applyParams(
-  raw: string,
-  params: Record<string, string | number>,
-): string {
-  let out = raw;
-  for (const [k, v] of Object.entries(params)) {
-    out = out.replace(new RegExp(`\\{${k}\\}`, "g"), String(v));
-  }
-  return out;
+  return typeof node === "string" ? node : undefined;
 }

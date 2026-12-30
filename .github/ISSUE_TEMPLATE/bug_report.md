@@ -25,7 +25,7 @@ What should have happened instead.
 - OS:
 - Node version (`node --version`):
 - Browser (if UI bug):
-- Database state (fresh `db:push` or existing?):
+- Does it also happen in the demo (`npm run demo`)?
 
 **Relevant logs / screenshots**
 

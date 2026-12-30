@@ -16,6 +16,17 @@ When reporting, please include:
 - The version / commit you tested against
 - Any suggested fix if you have one
 
+## What the app stores
+
+The database holds the Google access and refresh tokens of all users, unencrypted. Whoever can read the file can read and write their calendar events.
+
+- The app creates the file and its folder for its own user only. Keep it that way, also for backups.
+- Google access is limited to the list of calendars, calendars the app created, and events.
+- Values from failed database queries never reach logs or responses.
+- Events of others are never changed, also not in a shared calendar. Anyone with write access to that calendar can change yours, though.
+
+## What to expect
+
 We'll acknowledge receipt within a few days, agree on a coordinated
 disclosure timeline, and credit you (if you want) in the fix.
 
@@ -32,7 +43,7 @@ in scope are:
 
 Out of scope:
 
-- Issues that require local filesystem access on the host
+- Issues that require access to the account the app runs under
 - Misconfigurations of self-hosted instances (those are operator
   responsibility)
 - Reports from automated scanners without a demonstrated impact

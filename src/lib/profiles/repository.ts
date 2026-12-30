@@ -3,59 +3,37 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import {
-  conditionsProfile,
-  type ConditionsProfile,
-  type ConditionsProfileJSON,
-} from "@/lib/db/schema";
+import { conditionsProfile } from "@/lib/db/schema";
 
-// Re-export for backward compat / convenience on server callers.
-export { DEFAULT_PROFILE } from "./defaults";
-import { DEFAULT_PROFILE } from "./defaults";
-
-// ─── Per-spot profiles ──────────────────────────────────────────────────────
-
-export async function getProfileForSpot(
-  userId: string,
-  spotId: string,
-): Promise<ConditionsProfile | undefined> {
-  const [row] = await db
-    .select()
-    .from(conditionsProfile)
-    .where(
-      and(
-        eq(conditionsProfile.userId, userId),
-        eq(conditionsProfile.spotId, spotId),
-      ),
-    )
-    .limit(1);
-  return row;
-}
+import { DEFAULT_PROFILE, normalizeProfile } from "./defaults";
+import type { ConditionsProfileJSON } from "./types";
 
 export async function createProfileForSpot(args: {
   userId: string;
   spotId: string;
   data?: ConditionsProfileJSON;
-}): Promise<ConditionsProfile> {
-  const id = randomUUID();
+}): Promise<void> {
   await db.insert(conditionsProfile).values({
-    id,
+    id: randomUUID(),
     userId: args.userId,
     spotId: args.spotId,
     data: args.data ?? DEFAULT_PROFILE,
   });
-  const created = await getProfileForSpot(args.userId, args.spotId);
-  if (!created) throw new Error("Failed to create profile for spot");
-  return created;
 }
 
-export async function getOrCreateProfileForSpot(
+/** Conditions of every spot of the user, keyed by spot id. */
+export async function listProfilesBySpot(
   userId: string,
-  spotId: string,
-): Promise<ConditionsProfile> {
-  const existing = await getProfileForSpot(userId, spotId);
-  if (existing) return existing;
-  return createProfileForSpot({ userId, spotId });
+): Promise<Map<string, ConditionsProfileJSON>> {
+  const rows = await db
+    .select({ spotId: conditionsProfile.spotId, data: conditionsProfile.data })
+    .from(conditionsProfile)
+    .where(eq(conditionsProfile.userId, userId));
+  const profiles = new Map<string, ConditionsProfileJSON>();
+  for (const row of rows) {
+    if (row.spotId) profiles.set(row.spotId, normalizeProfile(row.data));
+  }
+  return profiles;
 }
 
 export async function updateProfileForSpot(args: {
@@ -63,8 +41,7 @@ export async function updateProfileForSpot(args: {
   spotId: string;
   data: ConditionsProfileJSON;
 }): Promise<void> {
-  await getOrCreateProfileForSpot(args.userId, args.spotId);
-  await db
+  const updated = await db
     .update(conditionsProfile)
     .set({ data: args.data, updatedAt: sql`(unixepoch())` })
     .where(
@@ -72,14 +49,7 @@ export async function updateProfileForSpot(args: {
         eq(conditionsProfile.userId, args.userId),
         eq(conditionsProfile.spotId, args.spotId),
       ),
-    );
-}
-
-export async function listProfilesByUser(
-  userId: string,
-): Promise<ConditionsProfile[]> {
-  return db
-    .select()
-    .from(conditionsProfile)
-    .where(eq(conditionsProfile.userId, userId));
+    )
+    .returning({ id: conditionsProfile.id });
+  if (updated.length === 0) throw new Error("Spot not found");
 }

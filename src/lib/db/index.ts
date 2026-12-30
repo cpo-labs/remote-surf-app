@@ -1,80 +1,76 @@
-import Database from "better-sqlite3";
-import { createClient } from "@libsql/client";
-import { drizzle as drizzleBetterSqlite, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { drizzle as drizzleLibsql } from "drizzle-orm/libsql";
-import path from "node:path";
+import { createClient, type Client } from "@libsql/client";
+import type { BatchItem } from "drizzle-orm/batch";
+import { drizzle, type LibSQLDatabase } from "drizzle-orm/libsql";
 
+import { hideQueryParameters, withSafeErrors } from "./errors";
+import { secureDatabaseFile } from "./file.mjs";
 import * as schema from "./schema";
 
-// Driver-Switch via DATABASE_URL-Prefix:
-//   file:./data/remote-surf.db   → lokales SQLite via better-sqlite3 (dev)
-//   libsql://...turso.io         → Turso (hosted) via @libsql/client (prod)
-//
-// Schema bleibt in beiden Pfaden identisch — Turso ist API-kompatibel zu SQLite.
-// Wir typen `db` als `BetterSQLite3Database<typeof schema>` weil der gesamte
-// existierende Code gegen dieses Interface geschrieben wurde. `drizzle-orm/
-// libsql` bietet eine binaerkompatible Query-API; der Type-Cast hier ist
-// safe weil beide Drivers exakt dieselben SQL-Builder/Query-Methoden haben.
-type DB = BetterSQLite3Database<typeof schema>;
+const DEFAULT_DATABASE_URL = "file:./data/remote-surf.db";
 
-const DATABASE_URL =
-  process.env.DATABASE_URL ?? "file:./data/remote-surf.db";
+/** How long to wait while another process writes, e.g. a migration. */
+const BUSY_TIMEOUT_MS = 1_000;
 
 /**
- * `true` wenn der Prozess gegen Turso/libsql laeuft. Aufrufer mit Schreib-
- * Pfaden, die mehrere Statements atomar absetzen wollen, MUESSEN das pruefen
- * (siehe `withMaybeTransaction`): better-sqlite3 erlaubt nur synchrone
- * Transaktions-Callbacks und wirft `TypeError: Transaction function cannot
- * return a promise` bei async-Callbacks, waehrend libsql genau das verlangt.
+ * One driver for both targets: `file:` opens a local SQLite file, `libsql:`,
+ * `https:` and `http:` talk to a hosted libSQL server such as Turso.
  */
-export const isTurso =
-  DATABASE_URL.startsWith("libsql:") || DATABASE_URL.startsWith("https:");
-
-declare global {
-  var __sqlite__: Database.Database | undefined;
-  var __dbClient__: DB | undefined;
-}
-
-function buildDb(): DB {
-  if (isTurso) {
-    const client = createClient({
-      url: DATABASE_URL,
-      authToken: process.env.DATABASE_AUTH_TOKEN,
-    });
-    return drizzleLibsql(client, { schema }) as unknown as DB;
+function connect(): LibSQLDatabase<typeof schema> & { $client: Client } {
+  const url = process.env.DATABASE_URL || DEFAULT_DATABASE_URL;
+  if (url.startsWith("file:")) {
+    // Serverless file systems are wiped on every cold start. Failing here
+    // beats silently losing all user data.
+    if (
+      process.env.VERCEL === "1" &&
+      process.env.NEXT_PHASE !== "phase-production-build"
+    ) {
+      throw new Error(
+        "DATABASE_URL points to a local file, which does not survive on Vercel. Use a libsql:// URL instead.",
+      );
+    }
+    secureDatabaseFile(url);
   }
-  const dbPath = DATABASE_URL.replace(/^file:/, "") ||
-    path.join(process.cwd(), "data", "remote-surf.db");
-  const sqlite =
-    globalThis.__sqlite__ ??
-    (globalThis.__sqlite__ = new Database(dbPath));
-  sqlite.pragma("journal_mode = WAL");
-  sqlite.pragma("foreign_keys = ON");
-  return drizzleBetterSqlite(sqlite, { schema });
+  const client = createClient({
+    url,
+    authToken: process.env.DATABASE_AUTH_TOKEN || undefined,
+    timeout: BUSY_TIMEOUT_MS,
+  });
+  const connected = drizzle(client, { schema });
+  hideQueryParameters(() => reconnect(connected));
+  return connected;
 }
-
-export const db: DB =
-  globalThis.__dbClient__ ?? (globalThis.__dbClient__ = buildDb());
-export { schema };
 
 /**
- * Treiber-agnostischer Wrapper fuer atomare Schreib-Sequenzen:
- *   - Turso (libsql): `await db.transaction(async tx => ...)` — echte Tx.
- *   - better-sqlite3: ruft den Callback OHNE Transaktion mit `db` als Pseudo-
- *     Tx auf. Atomicity-Verlust ist im Single-User-MVP tolerierbar (siehe
- *     internal design notes — Race-Conditions sind explizit dokumentiert).
- *     Sobald wir hosted mehr als einen User haben, sollte das auf
- *     `db.transaction(sync cb)` mit synchroner Variante umgestellt werden.
- *
- * Aufrufer schreiben gegen die libsql-Async-API (`await tx.select()...all()`).
- * Unter better-sqlite3 sind `.all()/.run()` synchron — `await` auf einen
- * non-Promise Wert ist ein No-Op, also funktioniert das in beiden Pfaden.
+ * After a "database is locked" the driver leaves the connection inside an open
+ * transaction. Everything written later would seem to work and be lost.
  */
-export async function withMaybeTransaction<T>(
-  callback: (tx: DB) => Promise<T>,
-): Promise<T> {
-  if (isTurso) {
-    return await db.transaction(async (tx) => callback(tx as unknown as DB));
+async function reconnect({ $client }: { $client: Client }): Promise<void> {
+  await $client.reconnect();
+}
+
+// Next.js re-evaluates modules on hot reload. Reusing the connection avoids
+// piling up open file handles during development.
+const globalForDb = globalThis as { remoteSurfDb?: ReturnType<typeof connect> };
+
+export const db = globalForDb.remoteSurfDb ?? connect();
+if (process.env.NODE_ENV === "development") globalForDb.remoteSurfDb = db;
+
+const BATCH_SIZE = 400;
+
+/**
+ * Executes many writes in as few round trips as possible. Each chunk is one
+ * request and one transaction. Against a hosted database this turns a
+ * forecast import from minutes into seconds.
+ */
+export async function runBatch(
+  statements: ReadonlyArray<BatchItem<"sqlite">>,
+): Promise<void> {
+  for (let i = 0; i < statements.length; i += BATCH_SIZE) {
+    const [first, ...rest] = statements.slice(i, i + BATCH_SIZE);
+    if (!first) continue;
+    await withSafeErrors(
+      () => db.batch([first, ...rest]),
+      () => reconnect(db),
+    );
   }
-  return await callback(db);
 }

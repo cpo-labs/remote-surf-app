@@ -1,130 +1,117 @@
-// High-level forecast sync orchestrator.
-//
-// Calls the active forecast providers in parallel, persists what each one
-// returns, and surfaces a summary. Provider failures are isolated — one
-// provider failing does not block the others from writing.
-//
-// Active providers (all genuine APIs, no scraping):
-//   - open-meteo-marine: keyless, free, baseline forecast for every spot
-//   - stormglass: keyed API, multi-model aggregator (optional)
-//   - worldtides: keyed API, tide heights + extremes (optional)
+import { and, eq, lt, max, notInArray, or } from "drizzle-orm";
 
-import { openMeteoMarineProvider } from "./providers/open-meteo-marine";
+import { errorMessage } from "@/lib/action-result";
+import { db } from "@/lib/db";
+import { forecastSnapshot } from "@/lib/db/schema";
+
 import { persistSnapshots } from "./persist";
+import { activeProviders } from "./providers";
+import type { ForecastProvider } from "./types";
 
-import type { ForecastFetchArgs, ForecastPoint } from "./types";
+const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 
-export interface SyncArgs {
-  spotId: string;
-  lat: number;
-  lng: number;
-  daysAhead?: number; // default 14
-  /**
-   * IANA timezone of the spot (e.g. "Europe/Lisbon"). Forwarded to providers
-   * that deliver data in spot-local time. Optional — providers that don't
-   * need it ignore it.
-   */
-  timezone?: string | null;
-}
+/**
+ * How far ahead sessions are planned. Open-Meteo offers wind for 16 days but
+ * waves for only about 10, and without waves there is nothing to score.
+ */
+export const FORECAST_HORIZON_DAYS = 10;
 
-export interface SyncResult {
-  snapshotCount: number;
-  sources: string[];
+/** Past days that are kept, so tide percentiles have something to work with. */
+export const FORECAST_HISTORY_DAYS = 14;
+
+export interface ForecastSyncResult {
+  /** At least one source delivered, now or within its minimum interval. */
+  isFresh: boolean;
+  /** One entry per provider that failed. The others were still saved. */
   errors: string[];
 }
 
-interface ProviderRun {
-  id: string;
-  run: (args: ForecastFetchArgs) => Promise<ForecastPoint[]>;
+// Start of the last fetch per source and spot. The stored rows alone would not
+// notice two requests at the same time, or an answer without any data.
+const lastAttempts = new Map<string, number>();
+
+/** Runs `work` unless the source was asked about this spot just now. */
+async function fetchWhenDue(
+  provider: ForecastProvider,
+  spotId: string,
+  work: () => Promise<number>,
+): Promise<boolean> {
+  const key = `${provider.id}|${spotId}`;
+  const now = Date.now();
+  const isRecent = (time: number) =>
+    now - time < provider.minIntervalMinutes * MINUTE_MS;
+  if (isRecent(lastAttempts.get(key) ?? 0)) return true;
+  lastAttempts.set(key, now);
+
+  try {
+    const [stored] = await db
+      .select({ fetchedAt: max(forecastSnapshot.fetchedAt) })
+      .from(forecastSnapshot)
+      .where(
+        and(
+          eq(forecastSnapshot.spotId, spotId),
+          eq(forecastSnapshot.source, provider.id),
+        ),
+      );
+    if (isRecent(stored?.fetchedAt?.getTime() ?? 0)) return true;
+    return (await work()) > 0;
+  } catch (error: unknown) {
+    // A failed request may be repeated right away.
+    lastAttempts.delete(key);
+    throw error;
+  }
 }
 
-const PROVIDERS: ProviderRun[] = [
-  // Open-Meteo Marine: keyless, free, no ToS gray area. Needs only lat/lng,
-  // so it provides the baseline forecast for every spot.
-  {
-    id: openMeteoMarineProvider.id,
-    run: openMeteoMarineProvider.fetch,
-  },
-];
+export async function syncForecastForSpot(spot: {
+  id: string;
+  lat: number;
+  lng: number;
+}): Promise<ForecastSyncResult> {
+  const fromUtc = new Date();
+  fromUtc.setUTCHours(0, 0, 0, 0);
+  const toUtc = new Date(fromUtc.getTime() + FORECAST_HORIZON_DAYS * DAY_MS);
 
-export async function syncForecastForSpot(args: SyncArgs): Promise<SyncResult> {
-  const daysAhead = args.daysAhead ?? 14;
-  if (daysAhead <= 0) {
-    throw new Error(`daysAhead must be > 0 (got ${daysAhead})`);
-  }
-
-  const fromUtc = startOfUtcDay(new Date());
-  const toUtc = new Date(fromUtc.getTime() + daysAhead * 24 * 60 * 60 * 1000);
-
-  const fetchArgs: ForecastFetchArgs = {
-    lat: args.lat,
-    lng: args.lng,
-    fromUtc,
-    toUtc,
-    timezone: args.timezone ?? null,
-  };
-
-  const settled = await Promise.allSettled(
-    PROVIDERS.map((p) => runProvider(p, args.spotId, fetchArgs)),
+  const providers = activeProviders();
+  const outcomes = await Promise.allSettled(
+    providers.map((provider) =>
+      fetchWhenDue(provider, spot.id, async () => {
+        const points = await provider.fetch({
+          lat: spot.lat,
+          lng: spot.lng,
+          fromUtc,
+          toUtc,
+        });
+        await persistSnapshots({ spotId: spot.id, source: provider.id, points });
+        return points.length;
+      }),
+    ),
   );
 
-  const result: SyncResult = {
-    snapshotCount: 0,
-    sources: [],
-    errors: [],
-  };
+  await db.delete(forecastSnapshot).where(
+    and(
+      eq(forecastSnapshot.spotId, spot.id),
+      or(
+        lt(
+          forecastSnapshot.validAt,
+          new Date(fromUtc.getTime() - FORECAST_HISTORY_DAYS * DAY_MS),
+        ),
+        // Rows of a provider that was removed or switched off never refresh.
+        notInArray(
+          forecastSnapshot.source,
+          providers.map((provider) => provider.id),
+        ),
+      ),
+    ),
+  );
 
-  for (let i = 0; i < settled.length; i++) {
-    const provider = PROVIDERS[i]!;
-    const outcome = settled[i]!;
+  const result: ForecastSyncResult = { isFresh: false, errors: [] };
+  outcomes.forEach((outcome, i) => {
     if (outcome.status === "fulfilled") {
-      result.snapshotCount += outcome.value.count;
-      if (outcome.value.count > 0) {
-        result.sources.push(provider.id);
-      }
+      result.isFresh ||= outcome.value;
     } else {
-      result.errors.push(`${provider.id}: ${stringifyError(outcome.reason)}`);
+      result.errors.push(`${providers[i]?.id}: ${errorMessage(outcome.reason)}`);
     }
-  }
-
-  return result;
-}
-
-// ─── Internals ──────────────────────────────────────────────────────────────
-
-interface ProviderRunResult {
-  count: number;
-}
-
-async function runProvider(
-  provider: ProviderRun,
-  spotId: string,
-  fetchArgs: ForecastFetchArgs,
-): Promise<ProviderRunResult> {
-  const points = await provider.run(fetchArgs);
-  if (points.length === 0) {
-    return { count: 0 };
-  }
-  await persistSnapshots({
-    spotId,
-    source: provider.id,
-    points,
   });
-  return { count: points.length };
-}
-
-function startOfUtcDay(date: Date): Date {
-  const utc = new Date(date);
-  utc.setUTCHours(0, 0, 0, 0);
-  return utc;
-}
-
-function stringifyError(reason: unknown): string {
-  if (reason instanceof Error) return reason.message;
-  if (typeof reason === "string") return reason;
-  try {
-    return JSON.stringify(reason);
-  } catch {
-    return String(reason);
-  }
+  return result;
 }

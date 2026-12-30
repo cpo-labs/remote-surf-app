@@ -1,121 +1,74 @@
-import { DashboardShell } from "@/components/dashboard/dashboard-shell";
-import { t } from "@/lib/i18n";
-import { getServerLocale } from "@/lib/i18n/server";
-import { listGoogleCalendarsAction } from "@/lib/sync/actions";
-import { normalizeProfile } from "@/lib/profiles/defaults";
-import { getOrCreateProfileForSpot } from "@/lib/profiles/repository";
-import { getSpotStatuses, type SpotStatus } from "@/lib/spots/status";
+import type { UserSettings } from "@/lib/db/schema";
+import { calendarClientFor } from "@/lib/calendar/client";
+import { FORECAST_HORIZON_DAYS } from "@/lib/forecast/sync";
+import { hasTideSource } from "@/lib/forecast/providers";
+import { localTimeAt } from "@/lib/match/local-time";
+import { DEFAULT_PROFILE } from "@/lib/profiles/defaults";
+import { listProfilesBySpot } from "@/lib/profiles/repository";
+import { timeWindowsOf } from "@/lib/settings/repository";
+import { getSpotInsights } from "@/lib/spots/insights";
 import { MAX_SPOTS_PER_USER, listSpotsForUser } from "@/lib/spots/repository";
-import type { PrioritizedTimeWindowConfig } from "@/lib/db/schema";
 
-type Props = {
-  userId: string;
-  defaultCalendarId: string;
-  forecastHorizonDays: number;
-  autoSyncEnabled: boolean;
-  autoSyncIntervalHours: number;
-  lastAutoSyncAt: number | null;
-  maxSessionsPerDay: number;
-  sessionDurationMinutes: number;
-  prioritizedTimeWindows: PrioritizedTimeWindowConfig;
-};
+import { DashboardShell } from "./dashboard-shell";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export async function Dashboard({
-  userId,
-  defaultCalendarId,
-  forecastHorizonDays,
-  autoSyncEnabled,
-  autoSyncIntervalHours,
-  lastAutoSyncAt,
-  maxSessionsPerDay,
-  sessionDurationMinutes,
-  prioritizedTimeWindows,
-}: Props) {
-  const allSpots = await listSpotsForUser(userId);
-  // UI rendert nur "echte" Surf-Spots (Local + Standalone). Areas sind
-  // virtuelle Container — die Spot-List zeigt sie als Gruppen-Header, nicht
-  // als anklickbare Spot-Cards.
-  const renderableSpots = allSpots.filter((s) => !s.isArea);
-  const areaSpots = allSpots.filter((s) => s.isArea);
-
-  // `getSpotStatuses` braucht die Areas im Input, damit der Forecast-
-  // Source-Lookup transitive auf den Parent funktioniert (Snapshots haengen
-  // an der Area, nicht am Local-Spot).
-  const [statuses, profiles] = await Promise.all([
-    getSpotStatuses({ spots: allSpots, horizonDays: forecastHorizonDays }),
-    Promise.all(
-      renderableSpots.map((spot) =>
-        getOrCreateProfileForSpot(userId, spot.id).then(
-          (p) => [spot.id, normalizeProfile(p.data)] as const,
-        ),
-      ),
-    ),
+  settings,
+  calendarId,
+}: {
+  settings: UserSettings;
+  calendarId: string;
+}) {
+  const { userId } = settings;
+  const [spots, profiles, calendars] = await Promise.all([
+    listSpotsForUser(userId),
+    listProfilesBySpot(userId),
+    // Without a calendar connection the dashboard still shows the forecast.
+    calendarClientFor(userId)
+      .then((client) => client.listCalendars())
+      .catch(() => null),
   ]);
+  const insights = await getSpotInsights({ userId, spots, profiles, settings });
 
-  const locale = await getServerLocale(userId);
-  const calendarsResult = await listGoogleCalendarsAction();
-  const calendarSummary = calendarsResult.ok
-    ? calendarsResult.data.find((c) => c.id === defaultCalendarId)?.summary ??
-      t(locale, "dashboard.unknownCalendar")
-    : t(locale, "dashboard.calendarUnavailable");
+  const now = new Date();
+  const timezone = spots[0]?.timezone ?? "UTC";
+  const days = Array.from(
+    { length: FORECAST_HORIZON_DAYS },
+    (_, i) => localTimeAt(new Date(now.getTime() + i * DAY_MS), timezone).dayKey,
+  );
 
   return (
     <DashboardShell
-      spots={renderableSpots.map((s) => ({
-        id: s.id,
-        name: s.name,
-        lat: s.lat,
-        lng: s.lng,
-        areaSpotId: s.areaSpotId,
-        priority: s.priority,
-      }))}
-      areas={areaSpots.map((s) => ({
-        id: s.id,
-        name: s.name,
-        lat: s.lat,
-        lng: s.lng,
-      }))}
-      statuses={statuses.map((s) => serializeStatus(s))}
-      profiles={Object.fromEntries(profiles)}
+      spots={spots.flatMap((spot, i) => {
+        const insight = insights[i];
+        if (!insight) return [];
+        return [
+          {
+            id: spot.id,
+            name: spot.name,
+            lat: spot.lat,
+            lng: spot.lng,
+            priority: spot.priority,
+            coastFacingDeg: spot.coastFacingDeg,
+            conditions: profiles.get(spot.id) ?? DEFAULT_PROFILE,
+            insight,
+          },
+        ];
+      })}
       maxSpots={MAX_SPOTS_PER_USER}
-      defaultCalendarId={defaultCalendarId}
-      defaultCalendarName={calendarSummary}
-      forecastHorizonDays={forecastHorizonDays}
-      autoSyncEnabled={autoSyncEnabled}
-      autoSyncIntervalHours={autoSyncIntervalHours}
-      lastAutoSyncAt={lastAutoSyncAt}
-      maxSessionsPerDay={maxSessionsPerDay}
-      sessionDurationMinutes={sessionDurationMinutes}
-      prioritizedTimeWindows={prioritizedTimeWindows}
+      days={days}
+      calendars={calendars}
+      hasTideSource={hasTideSource()}
+      settings={{
+        calendarId,
+        autoSyncEnabled: settings.autoSyncEnabled,
+        autoSyncIntervalHours: settings.autoSyncIntervalHours,
+        lastSyncAt: settings.lastAutoSyncAt?.getTime() ?? null,
+        maxSessionsPerDay: settings.maxSessionsPerDay,
+        sessionDurationMinutes: settings.sessionDurationMinutes,
+        timeWindows: timeWindowsOf(settings),
+      }}
     />
   );
-}
-
-function serializeStatus(s: SpotStatus) {
-  // Drizzle returns Date objects — keep them serializable for the Client boundary.
-  if (s.kind === "match") {
-    return {
-      kind: "match" as const,
-      spotId: s.spot.id,
-      nextStart: s.nextBlock.startTime.getTime(),
-      nextEnd: s.nextBlock.endTime.getTime(),
-      nextStatus: s.nextBlock.status,
-      upcomingCount: s.upcomingBlocks.length,
-      blocks: s.upcomingBlocks.map((b) => ({
-        startMs: b.startTime.getTime(),
-        endMs: b.endTime.getTime(),
-        status: b.status,
-        spotId: b.spotId,
-      })),
-    };
-  }
-  if (s.kind === "no-match") {
-    return {
-      kind: "no-match" as const,
-      spotId: s.spot.id,
-      reason: s.reason,
-      lastSyncedMs: s.lastSyncedAt.getTime(),
-    };
-  }
-  return { kind: "needs-forecast" as const, spotId: s.spot.id };
 }

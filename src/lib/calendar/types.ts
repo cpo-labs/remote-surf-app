@@ -1,51 +1,49 @@
-// Public types fuer den Google-Calendar-Adapter.
-//
-// Diese Shapes sind bewusst unabhaengig vom googleapis-SDK gehalten, damit
-// der Rest der App (Sync-Engine, UI, MCP-Layer) nicht auf das SDK-Typsystem
-// angewiesen ist und wir die Quelle bei Bedarf austauschen koennten.
-
-export type CalendarBlockStatus = "green" | "yellow";
-
 export interface CalendarSummary {
   id: string;
   summary: string;
-  primary?: boolean;
-  timeZone?: string;
-  backgroundColor?: string;
+  primary: boolean;
 }
 
-export interface CalendarEventInput {
-  calendarId: string;
+/** A session as it should appear in the calendar. */
+export interface SessionEvent {
+  spotId: string;
+  title: string;
+  description: string;
   startUtc: Date;
   endUtc: Date;
-  title: string;
-  description?: string;
-  /** Google color IDs 1-11. */
-  colorId?: string;
-  status: CalendarBlockStatus;
-  /**
-   * IANA timezone name to attach to event.start/end (e.g. `"Europe/Lisbon"`).
-   * Google Calendar will then render the event at the spot's wall-clock time
-   * regardless of the viewer's own timezone — consistent with where the
-   * surf session actually happens. Defaults to `"UTC"` when omitted.
-   */
-  timeZone?: string;
-  /** Marker key gespeichert in event.extendedProperties.private. */
-  extendedPropertyKey: string;
-  extendedPropertyValue: string;
-  /** Zusaetzliche private extended properties (z.B. spotId). */
-  extraExtendedProperties?: Record<string, string>;
+  /** Green blocks the time, yellow shows as free so others can book over it. */
+  status: "green" | "yellow";
+  /** IANA zone the calendar displays the times in. */
+  timeZone: string;
 }
 
-export interface CalendarEventResult {
-  googleEventId: string;
-  htmlLink?: string;
-}
-
-export interface FetchedCalendarEvent {
+/** An event that remote-surf created earlier for this user. */
+export interface ManagedEvent {
   id: string;
+  spotId: string;
   start: Date;
   end: Date;
-  summary: string;
-  extendedProperties?: Record<string, string>;
+  /** The times we wrote. If they differ from the ones above, the user moved it. */
+  plannedStart: Date;
+  plannedEnd: Date;
+}
+
+/**
+ * What the sync needs from a calendar. Google is one, the demo another. A
+ * client belongs to one user. Events of anybody else must stay invisible to
+ * it, even if they were written by remote-surf into the same calendar.
+ */
+export interface CalendarClient {
+  listCalendars(): Promise<CalendarSummary[]>;
+  createCalendar(summary: string, description: string): Promise<CalendarSummary>;
+  listManagedEvents(
+    calendarId: string,
+    range: { from: Date; to: Date },
+  ): Promise<ManagedEvent[]>;
+  /** Null if the event is gone or does not belong to this user. */
+  getManagedEvent(calendarId: string, id: string): Promise<ManagedEvent | null>;
+  createEvent(calendarId: string, event: SessionEvent): Promise<{ id: string }>;
+  updateEvent(calendarId: string, id: string, event: SessionEvent): Promise<void>;
+  /** Does nothing if the event is gone or does not belong to this user. */
+  deleteEvent(calendarId: string, id: string): Promise<void>;
 }

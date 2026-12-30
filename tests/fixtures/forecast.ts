@@ -1,24 +1,7 @@
-/**
- * Synthetische Forecast-Snapshots fuer Tests. Statt echter Live-Calls gegen
- * External providers we used historically: instead we use hand-konstruierte ForecastPoints die
- * bekannte Match-Ergebnisse erzwingen — so koennen wir gegen erwartete
- * Match-Status assertion-en, ohne Provider-Wackler.
- */
-
 import type { MatchInput } from "@/lib/match/types";
 
-/**
- * Klassisch perfekter Surf-Tag: am Idealpunkt des DEFAULT_PROFILE.
- * Werte so gewaehlt dass die Idealpunkt-Distanz-Penalty in der Match-Engine
- * praktisch 0 ist → Score nahe 100 (green).
- *
- *   Height 1.9m  → Mitte des DEFAULT_PROFILE-Ranges [0.8, 3.0]
- *   Period 18s   → Profile-Max (laenger = besser)
- *   Direction 280° → Midpoint des Default-Swell-Ranges [200, 360]
- *   Wind 0kts    → Ideal-Wind
- */
+/** Right in the middle of DEFAULT_PROFILE, so the score is close to 100. */
 export function makePerfectSwell(coastFacingDeg = 270): MatchInput {
-  // Offshore: Wind kommt vom Land, also windDirectionDeg = opposite(coast).
   const opposite = (coastFacingDeg + 180) % 360;
   return {
     swellHeightM: 1.9,
@@ -33,7 +16,7 @@ export function makePerfectSwell(coastFacingDeg = 270): MatchInput {
   };
 }
 
-/** Onshore-Sturm: 1m, kurze Periode, hoher Wind direkt vom Meer. */
+/** Short period and strong wind straight from the sea. */
 export function makeOnshoreStorm(coastFacingDeg = 270): MatchInput {
   return {
     swellHeightM: 1.0,
@@ -48,7 +31,7 @@ export function makeOnshoreStorm(coastFacingDeg = 270): MatchInput {
   };
 }
 
-/** Flat: kein Swell, kein Wind. */
+/** No swell, no wind. */
 export function makeFlat(coastFacingDeg = 270): MatchInput {
   return {
     swellHeightM: 0.2,
@@ -63,7 +46,7 @@ export function makeFlat(coastFacingDeg = 270): MatchInput {
   };
 }
 
-/** Zu gross fuer den Default-Profile-Range (Default max 3.0m). */
+/** Bigger than DEFAULT_PROFILE allows. */
 export function makeMassive(coastFacingDeg = 270): MatchInput {
   return {
     swellHeightM: 4.5,
@@ -78,10 +61,7 @@ export function makeMassive(coastFacingDeg = 270): MatchInput {
   };
 }
 
-/**
- * Sideshore mit 12kts — innerhalb des sideshore-Limits (Default 15kts),
- * sollte einen yellow/green Status erzeugen.
- */
+/** 12 kts across the beach, below the default limit of 15. */
 export function makeSideshoreModerate(coastFacingDeg = 270): MatchInput {
   return {
     swellHeightM: 1.2,
@@ -89,7 +69,6 @@ export function makeSideshoreModerate(coastFacingDeg = 270): MatchInput {
     swellDirectionDeg: coastFacingDeg,
     swellEnergyKjm2: 25 * 1.2 * 1.2 * 11,
     windSpeedKts: 12,
-    // Sideshore-Right: 90° clockwise vom Land-Vektor (opposite).
     windDirectionDeg: ((coastFacingDeg + 180) % 360 + 90) % 360,
     tideHeightM: 1.8,
     tideState: "mid",
@@ -97,10 +76,7 @@ export function makeSideshoreModerate(coastFacingDeg = 270): MatchInput {
   };
 }
 
-/**
- * Hourly-Forecast-Sequenz: 24h-Lauf an einem Datum, alle Werte synth.
- * Nuetzlich fuer Slot-Builder-Tests.
- */
+/** One point per hour of the given day, starting at midnight UTC. */
 export function makeHourlyForecast(args: {
   date: Date;
   hours?: number;

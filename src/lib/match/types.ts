@@ -1,59 +1,45 @@
-import type { ConditionsProfileJSON } from "@/lib/db/schema";
-
-// Public Typen fuer die Match-Engine. Halten wir bewusst flach, damit sie
-// auch ausserhalb von Drizzle-Snapshot-Reihen wiederverwendbar sind (z.B.
-// fuer Tests, MCP-Server, einfache Skripte).
-
 export type MatchStatus = "green" | "yellow" | "red";
 
+export type TideState = "low" | "mid" | "high";
+
+/** Forecast values for one hour. Missing values count as unknown. */
 export interface MatchInput {
   swellHeightM?: number;
   swellPeriodS?: number;
   swellDirectionDeg?: number;
-  /**
-   * Optional precomputed swell energy in kJ/m². If absent, the engine
-   * approximates it from H²×T when both height and period are present.
-   */
+  /** Derived from height and period when missing. */
   swellEnergyKjm2?: number;
   windSpeedKts?: number;
   windDirectionDeg?: number;
   tideHeightM?: number;
-  tideState?: "low" | "mid" | "high";
-  /**
-   * Coast-facing direction for the spot this point applies to (degrees,
-   * 0=N). When defined together with `windDirectionDeg`, the engine uses
-   * sector-specific wind limits (offshore / sideshoreLeft / sideshoreRight
-   * / onshore). When absent, the engine falls back to the legacy single-max
-   * wind check.
-   */
+  tideState?: TideState;
+  /** Direction the beach looks out to sea. Defaults to west. */
   coastFacingDeg?: number;
 }
 
+/**
+ * Reasons start with a stable prefix (`swellHeight`, `windSpeed`, ...) that
+ * the UI maps to a translated text, see lib/spots/insight-core.ts.
+ */
 export interface MatchReasoning {
-  /** Hart verletzte Kriterien — fuehren immer zu red. */
+  /** Violated limits. One of these is enough for red. */
   failed: string[];
-  /** Weiche, knappe Abweichungen — koennen yellow ausloesen. */
+  /** Near misses. Each one lowers the score. */
   warnings: string[];
 }
 
 export interface MatchResult {
   status: MatchStatus;
-  /** Numerischer Score von 0 (komplett daneben) bis 100 (perfekter Match). */
+  /** 0 to 100. */
   score: number;
   reasoning: MatchReasoning;
 }
 
-/**
- * Hauptfunktion der Match-Engine. Reine Funktion ohne IO.
- *
- * @param point   Forecast-Datenpunkt (alle Felder optional — fehlende Werte
- *                werden als "unbekannt" behandelt und nicht bewertet).
- * @param profile Konditionsprofil des Users (Quelle: ConditionsProfileJSON).
- * @returns       MatchResult mit Status, Score (0-100) und Begruendung.
- */
-export type MatchPointFn = (
-  point: MatchInput,
-  profile: ConditionsProfileJSON,
-) => MatchResult;
-
-export type { ConditionsProfileJSON };
+/** Typical water levels at a spot, as percentiles of the measured heights. */
+export interface TideRange {
+  p10: number;
+  p30: number;
+  p50: number;
+  p70: number;
+  p90: number;
+}
